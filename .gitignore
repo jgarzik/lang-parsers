@@ -1,0 +1,16 @@
+# C build outputs
+*.o
+*.a
+*.so
+*.dylib
+
+# Lex generated files
+lex.yy.c
+
+# Yacc generated files
+y.tab.c
+y.tab.h
+y.output
+
+# Parser executables
+*/parser
