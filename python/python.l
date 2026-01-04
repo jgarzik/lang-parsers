@@ -14,10 +14,11 @@
  */
 
 %{
-#include "y.tab.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ast.h"
+#include "y.tab.h"
 
 /* Forward declarations for lex functions used in check_indent */
 static int input(void);
@@ -224,12 +225,12 @@ IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
 "yield"         { return KW_YIELD; }
 
  /* ========== Identifiers ========== */
-{ID}            { return NAME; }
+{ID}            { yylval.sval = strdup(yytext); return NAME; }
 
  /* ========== Number Literals ========== */
-{IMAGNUMBER}    { return FLOAT_NUM; }  /* Imaginary returns as float */
-{FLOATNUMBER}   { return FLOAT_NUM; }
-{INTEGER}       { return NUMBER; }
+{IMAGNUMBER}    { yylval.dval = atof(yytext); return FLOAT_NUM; }
+{FLOATNUMBER}   { yylval.dval = atof(yytext); return FLOAT_NUM; }
+{INTEGER}       { yylval.ival = (int)strtol(yytext, NULL, 0); return NUMBER; }
 
  /* ========== Multi-character Operators ========== */
 "**="           { return STARSTAREQ; }
@@ -320,25 +321,25 @@ IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
 [rR][bB]\'      { BEGIN(STRING_SQ); yymore(); }
 
  /* String content - double quoted */
-<STRING_DQ>\"   { BEGIN(INITIAL); return STRING; }
+<STRING_DQ>\"   { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_DQ>\\.  { yymore(); }
 <STRING_DQ>\n   { yylineno++; yymore(); }
 <STRING_DQ>.    { yymore(); }
 
  /* String content - single quoted */
-<STRING_SQ>\'   { BEGIN(INITIAL); return STRING; }
+<STRING_SQ>\'   { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_SQ>\\.  { yymore(); }
 <STRING_SQ>\n   { yylineno++; yymore(); }
 <STRING_SQ>.    { yymore(); }
 
  /* String content - triple double quoted */
-<STRING_TDQ>\"\"\" { BEGIN(INITIAL); return STRING; }
+<STRING_TDQ>\"\"\" { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_TDQ>\\.  { yymore(); }
 <STRING_TDQ>\n   { yylineno++; yymore(); }
 <STRING_TDQ>.    { yymore(); }
 
  /* String content - triple single quoted */
-<STRING_TSQ>"'''" { BEGIN(INITIAL); return STRING; }
+<STRING_TSQ>"'''" { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_TSQ>\\.  { yymore(); }
 <STRING_TSQ>\n   { yylineno++; yymore(); }
 <STRING_TSQ>.    { yymore(); }
@@ -404,6 +405,16 @@ int yywrap(void) {
 }
 
 /* Main function - calls parser */
-int main(void) {
-    return yyparse();
+extern AstNode *parsed_ast;
+
+int main(int argc, char **argv) {
+    int result = yyparse();
+    if (result == 0 && parsed_ast != NULL) {
+        /* Print AST if -ast flag given, or env var set */
+        if ((argc > 1 && strcmp(argv[1], "-ast") == 0) ||
+            getenv("PRINT_AST") != NULL) {
+            ast_print(parsed_ast, 0);
+        }
+    }
+    return result;
 }

@@ -17,8 +17,8 @@ all: $(LANGUAGES)
 .PHONY: python
 python: python/parser
 
-python/parser: python/lex.yy.c python/y.tab.c
-	$(CC) $(CFLAGS) -o $@ python/lex.yy.c python/y.tab.c
+python/parser: python/lex.yy.c python/y.tab.c python/ast.c
+	$(CC) $(CFLAGS) -o $@ python/lex.yy.c python/y.tab.c python/ast.c
 
 python/lex.yy.c: python/python.l python/y.tab.h
 	cd python && $(abspath $(LEX)) python.l
