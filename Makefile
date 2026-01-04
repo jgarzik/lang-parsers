@@ -7,7 +7,7 @@ CC = cc
 CFLAGS = -Wall -O2
 
 # All language parsers
-LANGUAGES = python
+LANGUAGES = python c
 
 # Default target: build all parsers
 .PHONY: all
@@ -26,6 +26,19 @@ python/lex.yy.c: python/python.l python/y.tab.h
 python/y.tab.c python/y.tab.h: python/python.y
 	cd python && $(abspath $(YACC)) -d python.y
 
+# C parser
+.PHONY: c
+c: c/parser
+
+c/parser: c/lex.yy.c c/y.tab.c c/ast.c
+	$(CC) $(CFLAGS) -o $@ c/lex.yy.c c/y.tab.c c/ast.c
+
+c/lex.yy.c: c/c.l c/y.tab.h
+	cd c && $(abspath $(LEX)) c.l
+
+c/y.tab.c c/y.tab.h: c/c.y
+	cd c && $(abspath $(YACC)) -d c.y
+
 # Run tests
 .PHONY: check
 check: all
@@ -33,6 +46,16 @@ check: all
 	@for f in python/tests/*.py; do \
 		printf "Testing $$f... "; \
 		if python/parser < "$$f" >/dev/null 2>&1; then \
+			echo "OK"; \
+		else \
+			echo "FAILED"; \
+			exit 1; \
+		fi; \
+	done
+	@echo "=== Running C parser tests ==="
+	@for f in c/tests/*.c; do \
+		printf "Testing $$f... "; \
+		if c/parser < "$$f" >/dev/null 2>&1; then \
 			echo "OK"; \
 		else \
 			echo "FAILED"; \
@@ -49,6 +72,11 @@ clean:
 	rm -f python/y.tab.c python/y.tab.h
 	rm -f python/y.output
 	rm -f python/*.o
+	rm -f c/parser
+	rm -f c/lex.yy.c
+	rm -f c/y.tab.c c/y.tab.h
+	rm -f c/y.output
+	rm -f c/*.o
 
 # Help target
 .PHONY: help
@@ -63,6 +91,7 @@ help:
 	@echo ""
 	@echo "Languages:"
 	@echo "  python      - Python 3.9 parser"
+	@echo "  c           - C99 parser"
 	@echo ""
 	@echo "Configuration:"
 	@echo "  LEX=$(LEX)"
