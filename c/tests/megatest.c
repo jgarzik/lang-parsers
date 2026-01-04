@@ -99,7 +99,7 @@ const volatile int cv_val = 50;
 /* Storage classes */
 static int static_var = 0;
 extern int extern_var;
-register int register_var;
+/* Note: register is only valid at block scope, tested in test_arithmetic() */
 
 /* ========== 6. Pointer Declarations ========== */
 
@@ -129,6 +129,7 @@ int init_matrix[2][3] = {{1, 2, 3}, {4, 5, 6}};
 
 void test_arithmetic(void) {
     int a = 10, b = 3;
+    register int register_var = 42;  /* register only valid at block scope */
     int add = a + b;
     int sub = a - b;
     int mul = a * b;
@@ -805,6 +806,29 @@ void test_digraphs(void) <%
         arr<:2:> = 3;
     %>
 %>
+
+/* ========== 47. Universal Character Names (C99) ========== */
+
+/*
+ * C99 6.4.3: UCN restrictions:
+ * - Cannot specify characters < 00A0 except $ (0024), @ (0040), ` (0060)
+ * - Cannot specify D800-DFFF (surrogates)
+ * - Basic source characters cannot be represented via UCN
+ */
+
+/* UCN in identifiers - must use non-ASCII characters */
+int caf\u00E9 = 1;                        /* identifier with accented e (é) */
+int \u03C0 = 314;                         /* Greek pi as identifier */
+int var\u00F1o = 5;                       /* Spanish ñ */
+
+/* UCN in string literals */
+char *ucn_str1 = "Copyright \u00A9 2024"; /* copyright symbol © */
+char *ucn_str2 = "Euro: \u20AC";          /* euro sign € */
+char *ucn_str3 = "Greek: \u03B1\u03B2";   /* alpha beta αβ */
+
+/* 8-digit UCN form in strings */
+char *ucn_str4 = "\U0001F600";            /* emoji (grinning face) */
+char *ucn_str5 = "\U000000A9";            /* copyright via 8-digit form */
 
 /* ========== Main Function ========== */
 

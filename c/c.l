@@ -27,6 +27,45 @@ int yylineno = 1;
 static char string_buf[4096];
 static char *string_buf_ptr;
 
+/* ========== Universal Character Name Processing ========== */
+static int parse_ucn(const char *s) {
+    /* s points to \uXXXX or \UXXXXXXXX */
+    int val = 0;
+    int i = 2; /* skip \u or \U */
+    int len = (s[1] == 'u') ? 4 : 8;
+    for (int j = 0; j < len && s[i]; j++, i++) {
+        val *= 16;
+        if (s[i] >= '0' && s[i] <= '9')
+            val += s[i] - '0';
+        else if (s[i] >= 'a' && s[i] <= 'f')
+            val += s[i] - 'a' + 10;
+        else if (s[i] >= 'A' && s[i] <= 'F')
+            val += s[i] - 'A' + 10;
+    }
+    return val;
+}
+
+/* Encode a Unicode code point as UTF-8, appending to buffer.
+ * Returns pointer to next position in buffer. */
+static char *encode_utf8(char *buf, int codepoint) {
+    if (codepoint < 0x80) {
+        *buf++ = codepoint;
+    } else if (codepoint < 0x800) {
+        *buf++ = 0xC0 | (codepoint >> 6);
+        *buf++ = 0x80 | (codepoint & 0x3F);
+    } else if (codepoint < 0x10000) {
+        *buf++ = 0xE0 | (codepoint >> 12);
+        *buf++ = 0x80 | ((codepoint >> 6) & 0x3F);
+        *buf++ = 0x80 | (codepoint & 0x3F);
+    } else {
+        *buf++ = 0xF0 | (codepoint >> 18);
+        *buf++ = 0x80 | ((codepoint >> 12) & 0x3F);
+        *buf++ = 0x80 | ((codepoint >> 6) & 0x3F);
+        *buf++ = 0x80 | (codepoint & 0x3F);
+    }
+    return buf;
+}
+
 /* ========== Character Escape Processing ========== */
 static int parse_escape_char(const char *s) {
     if (s[0] != '\\') return s[0];
@@ -83,8 +122,12 @@ HEXDIGIT        [0-9a-fA-F]
 OCTDIGIT        [0-7]
 LETTER          [a-zA-Z_]
 
-/* Identifier */
-ID              {LETTER}({LETTER}|{DIGIT})*
+/* Universal Character Names (C99 6.4.3) */
+UCN4            \\u{HEXDIGIT}{4}
+UCN8            \\U{HEXDIGIT}{8}
+
+/* Identifier - includes UCNs per C99 */
+ID              ({LETTER}|{UCN4}|{UCN8})({LETTER}|{DIGIT}|{UCN4}|{UCN8})*
 
 /* Integer literals */
 DECINTEGER      {NONZERODIGIT}{DIGIT}*|"0"
@@ -237,6 +280,12 @@ L?\"            { string_buf_ptr = string_buf; BEGIN(STRING_LIT); }
 <STRING_LIT>\\x{HEXDIGIT}+ {
                     *string_buf_ptr++ = parse_escape_char(yytext);
                 }
+<STRING_LIT>\\u{HEXDIGIT}{4} {
+                    string_buf_ptr = encode_utf8(string_buf_ptr, parse_ucn(yytext));
+                }
+<STRING_LIT>\\U{HEXDIGIT}{8} {
+                    string_buf_ptr = encode_utf8(string_buf_ptr, parse_ucn(yytext));
+                }
 <STRING_LIT>\\\n { yylineno++; /* Line continuation */ }
 <STRING_LIT>\n  { yylineno++; fprintf(stderr, "Error: newline in string at line %d\n", yylineno); }
 <STRING_LIT>.   { *string_buf_ptr++ = yytext[0]; }
@@ -248,7 +297,12 @@ L?\'            { string_buf_ptr = string_buf; BEGIN(CHAR_LIT); }
                     BEGIN(INITIAL);
                     *string_buf_ptr = '\0';
                     if (string_buf[0] == '\\') {
-                        yylval.ival = parse_escape_char(string_buf);
+                        /* Check for UCN escapes */
+                        if (string_buf[1] == 'u' || string_buf[1] == 'U') {
+                            yylval.ival = parse_ucn(string_buf);
+                        } else {
+                            yylval.ival = parse_escape_char(string_buf);
+                        }
                     } else {
                         yylval.ival = (unsigned char)string_buf[0];
                     }
@@ -267,6 +321,14 @@ L?\'            { string_buf_ptr = string_buf; BEGIN(CHAR_LIT); }
                     string_buf_ptr += strlen(yytext);
                 }
 <CHAR_LIT>\\x{HEXDIGIT}+ {
+                    strcpy(string_buf_ptr, yytext);
+                    string_buf_ptr += strlen(yytext);
+                }
+<CHAR_LIT>\\u{HEXDIGIT}{4} {
+                    strcpy(string_buf_ptr, yytext);
+                    string_buf_ptr += strlen(yytext);
+                }
+<CHAR_LIT>\\U{HEXDIGIT}{8} {
                     strcpy(string_buf_ptr, yytext);
                     string_buf_ptr += strlen(yytext);
                 }
