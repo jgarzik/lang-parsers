@@ -150,6 +150,9 @@ FLOATSUFFIX     [fFlL]
 /* ========== Start Conditions ========== */
 %x STRING_LIT CHAR_LIT BLOCK_COMMENT
 
+/* ========== Options ========== */
+%option noinput nounput
+
 %%
 
  /* ========== Keywords ========== */
