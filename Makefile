@@ -7,7 +7,7 @@ CC = cc
 CFLAGS = -Wall -O2
 
 # All language parsers
-LANGUAGES = python c
+LANGUAGES = python c fortran
 
 # Default target: build all parsers
 .PHONY: all
@@ -39,6 +39,16 @@ c/lex.yy.c: c/c.l c/y.tab.h
 c/y.tab.c c/y.tab.h: c/c.y
 	cd c && $(abspath $(YACC)) -d c.y
 
+# Fortran parser (custom tokenizer, not lex)
+.PHONY: fortran
+fortran: fortran/parser
+
+fortran/parser: fortran/tokenizer.c fortran/y.tab.c fortran/ast.c fortran/tokenizer.h fortran/ast.h
+	$(CC) $(CFLAGS) -o $@ fortran/tokenizer.c fortran/y.tab.c fortran/ast.c
+
+fortran/y.tab.c fortran/y.tab.h: fortran/fortran.y
+	cd fortran && $(abspath $(YACC)) -d fortran.y
+
 # Run tests
 .PHONY: check
 check: all
@@ -62,6 +72,17 @@ check: all
 			exit 1; \
 		fi; \
 	done
+	@echo "=== Running Fortran parser tests ==="
+	@for f in fortran/tests/*.f90 fortran/tests/*.f; do \
+		[ -e "$$f" ] || continue; \
+		printf "Testing $$f... "; \
+		if fortran/parser "$$f" >/dev/null 2>&1; then \
+			echo "OK"; \
+		else \
+			echo "FAILED"; \
+			exit 1; \
+		fi; \
+	done
 	@echo "=== All tests passed ==="
 
 # Clean build artifacts
@@ -77,6 +98,10 @@ clean:
 	rm -f c/y.tab.c c/y.tab.h
 	rm -f c/y.output
 	rm -f c/*.o
+	rm -f fortran/parser
+	rm -f fortran/y.tab.c fortran/y.tab.h
+	rm -f fortran/y.output
+	rm -f fortran/*.o
 
 # Help target
 .PHONY: help
@@ -92,6 +117,7 @@ help:
 	@echo "Languages:"
 	@echo "  python      - Python 3.9 parser"
 	@echo "  c           - C99 parser"
+	@echo "  fortran     - Fortran 90 parser"
 	@echo ""
 	@echo "Configuration:"
 	@echo "  LEX=$(LEX)"
