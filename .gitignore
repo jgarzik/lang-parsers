@@ -1,3 +1,6 @@
+# Fortran syntax check outputs
+*.mod
+
 # C build outputs
 *.o
 *.a

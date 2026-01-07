@@ -223,13 +223,6 @@ AstNode *ast_param(AstList *specs, AstNode *declarator) {
     return n;
 }
 
-AstNode *ast_param_list(AstList *params, bool is_variadic) {
-    AstNode *n = alloc_node(AST_PARAM_LIST);
-    n->data.param_list.params = params ? params : ast_list_new();
-    n->data.param_list.is_variadic = is_variadic;
-    return n;
-}
-
 AstNode *ast_ellipsis_param(void) {
     return alloc_node(AST_ELLIPSIS_PARAM);
 }
@@ -895,10 +888,6 @@ void ast_print(AstNode *node, int indent) {
             print_indent(indent + 1); printf("bits:\n");
             ast_print(node->data.field_decl.bitfield, indent + 2);
         }
-        break;
-    case AST_PARAM_LIST:
-        printf("%s\n", node->data.param_list.is_variadic ? " (variadic)" : "");
-        print_list(node->data.param_list.params, indent + 1);
         break;
     case AST_CONTINUE:
     case AST_BREAK:

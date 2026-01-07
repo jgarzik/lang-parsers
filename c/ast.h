@@ -49,7 +49,7 @@ typedef enum {
     AST_CAST, AST_SIZEOF_EXPR, AST_SIZEOF_TYPE,
     /* Declarations */
     AST_DECL, AST_INIT_DECLARATOR, AST_POINTER, AST_ARRAY_DECL,
-    AST_FUNC_DECL, AST_PARAM, AST_PARAM_LIST, AST_ELLIPSIS_PARAM,
+    AST_FUNC_DECL, AST_PARAM, AST_ELLIPSIS_PARAM,
     /* Type specifiers */
     AST_TYPE_SPEC, AST_STRUCT_SPEC, AST_UNION_SPEC, AST_ENUM_SPEC,
     AST_ENUMERATOR, AST_TYPEDEF_NAME, AST_TYPE_NAME,
@@ -231,9 +231,6 @@ struct AstNode {
         /* Type qualifier */
         struct { int quals; } type_qual;
 
-        /* Parameter list (flag only) */
-        struct { AstList *params; bool is_variadic; } param_list;
-
     } data;
 };
 
@@ -275,7 +272,6 @@ AstNode *ast_pointer(int qualifiers, AstNode *pointee);
 AstNode *ast_array_decl(AstNode *declarator, AstNode *size, bool has_static, int qualifiers, bool is_vla_star);
 AstNode *ast_func_declarator(AstNode *declarator, AstList *params, bool is_variadic);
 AstNode *ast_param(AstList *specs, AstNode *declarator);
-AstNode *ast_param_list(AstList *params, bool is_variadic);
 AstNode *ast_ellipsis_param(void);
 
 /* ========== Type Constructors ========== */

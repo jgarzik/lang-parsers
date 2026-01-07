@@ -211,7 +211,6 @@ typedef enum {
     AST_STMT_LIST,
     AST_SPEC_PART,
     AST_EXEC_PART,
-    AST_END_STMT,
 
     /* Top Level */
     AST_TRANSLATION_UNIT
@@ -518,12 +517,6 @@ struct AstNode {
         /* Statement/spec/exec lists */
         struct { AstList *stmts; } stmt_list;
 
-        /* END statement */
-        struct {
-            int end_kind;
-            char *name;
-        } end_stmt;
-
         /* Translation unit */
         struct { AstList *units; } trans_unit;
 
@@ -573,7 +566,6 @@ AstNode *ast_function(const char *name, AstList *args, const char *result,
                       AstNode *type, AstNode *spec, AstNode *exec, AstList *internal);
 AstNode *ast_block_data(const char *name, AstNode *spec);
 AstNode *ast_contains(AstList *subprograms);
-AstNode *ast_end_stmt(int end_kind, const char *name);
 
 /* Specification */
 AstNode *ast_spec_part(AstList *stmts);

@@ -36,7 +36,7 @@ AstNode *parsed_ast = NULL;
     AstNode *node;
     AstList *list;
     Operator op;
-    int intval;
+    int quals;  /* type qualifier bitmask */
 }
 
 /* ========== Token Declarations ========== */
@@ -125,6 +125,10 @@ AstNode *parsed_ast = NULL;
 %right UNARY
 %left INC_OP DEC_OP '(' '[' '.' PTR_OP
 
+/* Resolve dangling else: shift ELSE over reduce */
+%nonassoc LOWER_THAN_ELSE
+%nonassoc KW_ELSE
+
 /* ========== Start Symbol ========== */
 %start translation_unit
 
@@ -139,7 +143,7 @@ AstNode *parsed_ast = NULL;
 %type <node> parameter_declaration
 %type <node> abstract_declarator direct_abstract_declarator
 %type <node> type_name
-%type <node> initializer designation designator
+%type <node> initializer designator
 %type <node> statement labeled_statement compound_statement expression_statement
 %type <node> selection_statement iteration_statement jump_statement
 %type <node> block_item
@@ -152,14 +156,14 @@ AstNode *parsed_ast = NULL;
 %type <node> constant string_literal
 
 %type <list> declaration_specifiers_list specifier_qualifier_list
-%type <list> init_declarator_list init_declarator_list_opt struct_declaration_list struct_declarator_list
+%type <list> init_declarator_list struct_declaration_list struct_declarator_list
 %type <list> enumerator_list parameter_type_list parameter_list
 %type <list> identifier_list argument_expression_list
 %type <list> initializer_list designation_opt designator_list
 %type <list> block_item_list
 
 %type <op> assignment_operator unary_operator
-%type <intval> type_qualifier_list pointer_opt
+%type <quals> type_qualifier_list
 
 %%
 
@@ -214,11 +218,6 @@ init_declarator_list
         { $$ = ast_list_single($1); }
     | init_declarator_list ',' init_declarator
         { ast_list_append($1, $3); $$ = $1; }
-    ;
-
-init_declarator_list_opt
-    : /* empty */               { $$ = ast_list_new(); }
-    | init_declarator_list      { $$ = $1; }
     ;
 
 init_declarator
@@ -433,11 +432,6 @@ type_qualifier_list
         { $$ = $1 | $2->data.type_qual.quals; }
     ;
 
-pointer_opt
-    : /* empty */   { $$ = 0; }
-    | pointer       { $$ = 1; }
-    ;
-
 /* ========== Parameter Type List ========== */
 
 parameter_type_list
@@ -607,11 +601,6 @@ designator
         { $$ = ast_designator_field($2); free($2); }
     ;
 
-designation
-    : designator_list '=' initializer
-        { $$ = ast_designation($1, $3); }
-    ;
-
 /* ========== Statements ========== */
 
 statement
@@ -659,7 +648,7 @@ expression_statement
     ;
 
 selection_statement
-    : KW_IF '(' expression ')' statement
+    : KW_IF '(' expression ')' statement %prec LOWER_THAN_ELSE
         { $$ = ast_if_stmt($3, $5, NULL); }
     | KW_IF '(' expression ')' statement KW_ELSE statement
         { $$ = ast_if_stmt($3, $5, $7); }
@@ -895,8 +884,14 @@ string_literal
         { $$ = ast_string($1); free($1); }
     | string_literal STRING_LITERAL
         {
-            /* Concatenate strings - for simplicity, just keep the first */
-            /* A full implementation would concatenate the actual strings */
+            /* Concatenate adjacent string literals (C99 6.4.5) */
+            size_t len1 = strlen($1->data.str_val);
+            size_t len2 = strlen($2);
+            char *combined = malloc(len1 + len2 + 1);
+            strcpy(combined, $1->data.str_val);
+            strcat(combined, $2);
+            free($1->data.str_val);
+            $1->data.str_val = combined;
             free($2);
             $$ = $1;
         }

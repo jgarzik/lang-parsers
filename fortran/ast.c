@@ -248,13 +248,6 @@ enum {
     END_INTERFACE
 };
 
-AstNode *ast_end_stmt(int end_kind, const char *name) {
-    AstNode *n = alloc_node(AST_END_STMT);
-    n->data.end_stmt.end_kind = end_kind;
-    n->data.end_stmt.name = dup_str(name);
-    return n;
-}
-
 /* ========== Specification Constructors ========== */
 
 AstNode *ast_spec_part(AstList *stmts) {
@@ -878,12 +871,6 @@ void ast_print(AstNode *node, int indent) {
 
     case AST_IMPLICIT_NONE:
         printf("\n");
-        break;
-
-    case AST_END_STMT:
-        printf(": kind=%d name=%s\n",
-               node->data.end_stmt.end_kind,
-               node->data.end_stmt.name ? node->data.end_stmt.name : "(none)");
         break;
 
     default:
