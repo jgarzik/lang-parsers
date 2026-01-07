@@ -1447,8 +1447,6 @@ io_control_spec
         { $$ = ast_io_control($1.str, $3); }
     | NAME '=' '*'
         { $$ = ast_io_control($1.str, NULL); }
-    | NAME '=' CHAR_LIT
-        { $$ = ast_io_control($1.str, ast_string($3)); }
     ;
 
 io_item_list
