@@ -170,7 +170,7 @@ struct AstNode {
         struct { AstList *names; } import;
 
         /* Import from */
-        struct { AstNode *module; AstList *names; } importfrom;
+        struct { AstNode *module; AstList *names; int level; } importfrom;
 
         /* Alias */
         struct { AstNode *name; char *asname; } alias;
@@ -308,7 +308,7 @@ AstNode *ast_global(AstList *names);
 AstNode *ast_nonlocal(AstList *names);
 AstNode *ast_assert(AstNode *test, AstNode *msg);
 AstNode *ast_import(AstList *names);
-AstNode *ast_importfrom(AstNode *module, AstList *names);
+AstNode *ast_importfrom(AstNode *module, AstList *names, int level);
 AstNode *ast_alias(AstNode *name, const char *asname);
 
 /* ========== Compound Statement Constructors ========== */

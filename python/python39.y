@@ -155,7 +155,7 @@ AstNode *parsed_ast = NULL;
 %type <node> funcdef classdef decorated async_stmt
 %type <node> expr or_expr and_expr not_expr comparison
 %type <node> bitor_expr bitxor_expr bitand_expr shift_expr
-%type <node> arith_expr term factor power await_expr primary
+%type <node> arith_expr term factor power await_expr
 %type <node> atom atom_expr trailer
 %type <node> argument
 %type <node> comp_for comp_if comp_iter
@@ -185,11 +185,12 @@ AstNode *parsed_ast = NULL;
 %type <list> dotted_as_names
 %type <list> import_as_names
 %type <list> decorators
-%type <list> sliceop subscriptlist
+%type <list> subscriptlist
 %type <list> rhs_list targets target_list for_targets
 %type <list> name_list
 
 %type <op> comp_op
+%type <ival> dots
 
 %%
 
@@ -361,20 +362,22 @@ import_name
     ;
 
 import_from
-    : KW_FROM dotted_name KW_IMPORT '*'                { $$ = ast_importfrom($2, NULL); }
-    | KW_FROM dotted_name KW_IMPORT '(' import_as_names ')' { $$ = ast_importfrom($2, $5); }
-    | KW_FROM dotted_name KW_IMPORT import_as_names    { $$ = ast_importfrom($2, $4); }
-    | KW_FROM dots dotted_name KW_IMPORT '*'           { $$ = ast_importfrom($3, NULL); }
-    | KW_FROM dots dotted_name KW_IMPORT '(' import_as_names ')' { $$ = ast_importfrom($3, $6); }
-    | KW_FROM dots dotted_name KW_IMPORT import_as_names { $$ = ast_importfrom($3, $5); }
-    | KW_FROM dots KW_IMPORT '*'                       { $$ = ast_importfrom(NULL, NULL); }
-    | KW_FROM dots KW_IMPORT '(' import_as_names ')'   { $$ = ast_importfrom(NULL, $5); }
-    | KW_FROM dots KW_IMPORT import_as_names           { $$ = ast_importfrom(NULL, $4); }
+    : KW_FROM dotted_name KW_IMPORT '*'                { $$ = ast_importfrom($2, NULL, 0); }
+    | KW_FROM dotted_name KW_IMPORT '(' import_as_names ')' { $$ = ast_importfrom($2, $5, 0); }
+    | KW_FROM dotted_name KW_IMPORT import_as_names    { $$ = ast_importfrom($2, $4, 0); }
+    | KW_FROM dots dotted_name KW_IMPORT '*'           { $$ = ast_importfrom($3, NULL, $2); }
+    | KW_FROM dots dotted_name KW_IMPORT '(' import_as_names ')' { $$ = ast_importfrom($3, $6, $2); }
+    | KW_FROM dots dotted_name KW_IMPORT import_as_names { $$ = ast_importfrom($3, $5, $2); }
+    | KW_FROM dots KW_IMPORT '*'                       { $$ = ast_importfrom(NULL, NULL, $2); }
+    | KW_FROM dots KW_IMPORT '(' import_as_names ')'   { $$ = ast_importfrom(NULL, $5, $2); }
+    | KW_FROM dots KW_IMPORT import_as_names           { $$ = ast_importfrom(NULL, $4, $2); }
     ;
 
 dots
-    : dots '.'                     { }
-    | '.'                          { }
+    : dots '.'                     { $$ = $1 + 1; }
+    | dots ELLIPSIS                { $$ = $1 + 3; }
+    | '.'                          { $$ = 1; }
+    | ELLIPSIS                     { $$ = 3; }
     ;
 
 dotted_name
@@ -660,12 +663,8 @@ power
     ;
 
 await_expr
-    : KW_AWAIT primary             { $$ = ast_await($2); }
-    | primary                      { $$ = $1; }
-    ;
-
-primary
-    : atom_expr                    { $$ = $1; }
+    : KW_AWAIT atom_expr           { $$ = ast_await($2); }
+    | atom_expr                    { $$ = $1; }
     ;
 
 atom_expr
@@ -731,11 +730,6 @@ subscript
     | ':'                          { $$ = ast_slice(NULL, NULL, NULL); }
     | ':' ':'                      { $$ = ast_slice(NULL, NULL, NULL); }
     | ':' ':' expr                 { $$ = ast_slice(NULL, NULL, $3); }
-    ;
-
-sliceop
-    : ':' expr                     { $$ = ast_list_single($2); }
-    | ':'                          { $$ = ast_list_single(NULL); }
     ;
 
 /* ========== List, Dict, Set Makers ========== */

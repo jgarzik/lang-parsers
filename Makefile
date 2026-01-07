@@ -23,8 +23,8 @@ python/parser: python/lex.yy.c python/y.tab.c python/ast.c
 python/lex.yy.c: python/python.l python/y.tab.h
 	cd python && $(abspath $(LEX)) python.l
 
-python/y.tab.c python/y.tab.h: python/python.y
-	cd python && $(abspath $(YACC)) -d python.y
+python/y.tab.c python/y.tab.h: python/python39.y
+	cd python && $(abspath $(YACC)) -d python39.y
 
 # C parser
 .PHONY: c

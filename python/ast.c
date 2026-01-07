@@ -405,10 +405,11 @@ AstNode *ast_import(AstList *names) {
     return n;
 }
 
-AstNode *ast_importfrom(AstNode *module, AstList *names) {
+AstNode *ast_importfrom(AstNode *module, AstList *names, int level) {
     AstNode *n = alloc_node(AST_IMPORTFROM);
     n->data.importfrom.module = module;
     n->data.importfrom.names = names;
+    n->data.importfrom.level = level;
     return n;
 }
 
@@ -823,6 +824,17 @@ void ast_print(AstNode *node, int indent) {
         printf("\n");
         ast_print(node->data.strconcat.left, indent + 1);
         ast_print(node->data.strconcat.right, indent + 1);
+        break;
+    case AST_IMPORTFROM:
+        printf(": level=%d\n", node->data.importfrom.level);
+        if (node->data.importfrom.module) {
+            print_indent(indent + 1); printf("module:\n");
+            ast_print(node->data.importfrom.module, indent + 2);
+        }
+        if (node->data.importfrom.names && node->data.importfrom.names->count > 0) {
+            print_indent(indent + 1); printf("names:\n");
+            print_list(node->data.importfrom.names, indent + 2);
+        }
         break;
     default:
         printf("\n");
