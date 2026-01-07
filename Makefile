@@ -7,7 +7,7 @@ CC = cc
 CFLAGS = -Wall -O2
 
 # All language parsers
-LANGUAGES = python c fortran
+LANGUAGES = python c fortran javascript
 
 # Default target: build all parsers
 .PHONY: all
@@ -49,6 +49,19 @@ fortran/parser: fortran/tokenizer.c fortran/y.tab.c fortran/ast.c fortran/tokeni
 fortran/y.tab.c fortran/y.tab.h: fortran/fortran90.y
 	cd fortran && $(abspath $(YACC)) -d fortran90.y
 
+# JavaScript parser (ES5.1)
+.PHONY: javascript
+javascript: javascript/parser
+
+javascript/parser: javascript/lex.yy.c javascript/y.tab.c javascript/ast.c
+	$(CC) $(CFLAGS) -o $@ javascript/lex.yy.c javascript/y.tab.c javascript/ast.c
+
+javascript/lex.yy.c: javascript/js.l javascript/y.tab.h
+	cd javascript && $(abspath $(LEX)) js.l
+
+javascript/y.tab.c javascript/y.tab.h: javascript/js.y
+	cd javascript && $(abspath $(YACC)) -d js.y
+
 # Run tests
 .PHONY: check
 check: all
@@ -83,6 +96,16 @@ check: all
 			exit 1; \
 		fi; \
 	done
+	@echo "=== Running JavaScript parser tests ==="
+	@for f in javascript/tests/*.js; do \
+		printf "Testing $$f... "; \
+		if javascript/parser < "$$f" >/dev/null 2>&1; then \
+			echo "OK"; \
+		else \
+			echo "FAILED"; \
+			exit 1; \
+		fi; \
+	done
 	@echo "=== All tests passed ==="
 
 # Syntax check megatest files with native compilers
@@ -95,6 +118,8 @@ syntax:
 	@echo "=== Fortran syntax check ==="
 	@gfortran -std=legacy -fsyntax-only fortran/tests/megatest.f && echo "fortran/tests/megatest.f: OK"
 	@gfortran -std=f95 -fsyntax-only fortran/tests/megatest.f90 && echo "fortran/tests/megatest.f90: OK"
+	@echo "=== JavaScript syntax check ==="
+	@node --check javascript/tests/megatest.js && echo "javascript/tests/megatest.js: OK"
 	@echo "=== All syntax checks passed ==="
 
 # Clean build artifacts
@@ -114,6 +139,11 @@ clean:
 	rm -f fortran/y.tab.c fortran/y.tab.h
 	rm -f fortran/y.output
 	rm -f fortran/*.o
+	rm -f javascript/parser
+	rm -f javascript/lex.yy.c
+	rm -f javascript/y.tab.c javascript/y.tab.h
+	rm -f javascript/y.output
+	rm -f javascript/*.o
 
 # Help target
 .PHONY: help
@@ -131,6 +161,7 @@ help:
 	@echo "  python      - Python 3.9 parser"
 	@echo "  c           - C99 parser"
 	@echo "  fortran     - Fortran 90 parser"
+	@echo "  javascript  - JavaScript ES5.1 parser"
 	@echo ""
 	@echo "Configuration:"
 	@echo "  LEX=$(LEX)"
