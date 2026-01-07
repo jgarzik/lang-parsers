@@ -117,6 +117,9 @@ extern int print_ast;
 %nonassoc TOK_INC TOK_DEC
 %left '.' '[' '('
 
+/* Resolve function expression ident_opt conflict */
+%nonassoc LOWER_THAN_PAREN
+
 /* Resolve dangling else */
 %nonassoc LOWER_THAN_ELSE
 %nonassoc TOK_ELSE
@@ -380,7 +383,7 @@ function_expression
 ident_opt
     : /* empty */
         { $$ = NULL; }
-    | TOK_IDENT
+    | TOK_IDENT %prec LOWER_THAN_PAREN
         { $$ = $1; }
     ;
 
