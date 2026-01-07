@@ -114,14 +114,12 @@ extern AstNode *parsed_ast;
 %token <name> KW_KIND_TOK 537
 %token <name> KW_LEN_TOK 538
 
-/* Phase 1: SUBROUTINE/FUNCTION tokens */
 %token <name> KW_SUBROUTINE_TOK 540
 %token <name> KW_FUNCTION_TOK 541
 %token <name> KW_CONTAINS_TOK 542
 %token <name> KW_RESULT_TOK 543
 %token <name> KW_RECURSIVE_TOK 544
 
-/* Phase 2: I/O tokens */
 %token <name> KW_READ_TOK 550
 %token <name> KW_WRITE_TOK 551
 %token <name> KW_OPEN_TOK 552
@@ -132,14 +130,12 @@ extern AstNode *parsed_ast;
 %token <name> KW_ENDFILE_TOK 557
 %token <name> KW_FORMAT_TOK 558
 
-/* Phase 3: MODULE/USE tokens */
 %token <name> KW_MODULE_TOK 560
 %token <name> KW_USE_TOK 561
 %token <name> KW_ONLY_TOK 562
 %token <name> KW_INTERFACE_TOK 563
 %token <name> KW_PROCEDURE_TOK 564
 
-/* Phase 4: Control flow tokens */
 %token <name> KW_SELECT_TOK 570
 %token <name> KW_CASE_TOK 571
 %token <name> KW_DEFAULT_TOK 572
@@ -152,7 +148,6 @@ extern AstNode *parsed_ast;
 %token <name> KW_TO_TOK 581
 %token <name> KW_PAUSE_TOK 582
 
-/* Phase 5: Declaration tokens */
 %token <name> KW_TYPE_TOK 590
 %token <name> KW_SEQUENCE_TOK 591
 %token <name> KW_DATA_TOK 592
@@ -164,13 +159,11 @@ extern AstNode *parsed_ast;
 %token <name> KW_PUBLIC_TOK 598
 %token <name> KW_PRIVATE_TOK 599
 
-/* Phase 6: Memory management tokens */
 %token <name> KW_ALLOCATE_TOK 600
 %token <name> KW_DEALLOCATE_TOK 601
 %token <name> KW_NULLIFY_TOK 602
 %token <name> KW_STAT_TOK 603
 
-/* Phase 7: Program unit tokens */
 %token <name> KW_BLOCK_TOK 610
 %token <name> KW_ENTRY_TOK 611
 %token <name> KW_OPERATOR_TOK 612
@@ -197,7 +190,7 @@ extern AstNode *parsed_ast;
 %type <node> program_stmt end_program_stmt
 %type <body> program_body
 %type <node> specification_part execution_part
-%type <node> executable_construct simple_stmt
+%type <node> body_spec_stmt body_exec_stmt
 %type <node> specification_stmt type_declaration_stmt implicit_stmt implicit_spec implicit_type_name
 %type <list> implicit_spec_list letter_spec_list
 %type <node> parameter_stmt parameter_def
@@ -218,37 +211,30 @@ extern AstNode *parsed_ast;
 %type <list> actual_arg_list section_subscript_list
 %type <list> else_if_list
 %type <node> attr_spec
-/* Phase 1: SUBROUTINE/FUNCTION */
 %type <node> subroutine_subprogram subroutine_stmt end_subroutine_stmt
 %type <node> function_subprogram function_stmt end_function_stmt
 %type <list> dummy_arg_list name_list
 %type <node> contains_part
 %type <list> internal_subprogram_list
 %type <node> internal_subprogram
-/* Phase 2: I/O */
 %type <node> read_stmt write_stmt open_stmt close_stmt inquire_stmt
 %type <node> backspace_stmt rewind_stmt endfile_stmt
 %type <node> io_control_spec io_item io_implied_do
 %type <list> io_control_list io_item_list
-/* Phase 3: MODULE/USE */
 %type <node> module module_stmt end_module_stmt
 %type <node> use_stmt rename only
 %type <list> rename_list only_list
 %type <node> interface_block interface_stmt end_interface_stmt
 %type <node> interface_spec module_procedure_stmt
 %type <list> interface_body
-/* Phase 4: SELECT CASE */
 %type <node> select_case_construct select_case_stmt end_select_stmt
 %type <node> case_stmt case_selector
 %type <list> case_block_list case_selector_list
-/* Phase 4: WHERE */
 %type <node> where_construct where_construct_stmt end_where_stmt elsewhere_stmt where_stmt
 %type <list> where_body_list masked_elsewhere_list
-/* Phase 4: GOTO and labeled */
 %type <node> goto_stmt computed_goto_stmt arithmetic_if_stmt pause_stmt labeled_stmt assign_stmt assigned_goto_stmt
 %type <node> labeled_do_stmt
 %type <list> label_list
-/* Phase 5: Declaration statements */
 %type <node> derived_type_def derived_type_stmt end_type_stmt component_def
 %type <list> component_def_list
 %type <node> data_stmt data_stmt_set data_object data_value data_literal
@@ -262,25 +248,17 @@ extern AstNode *parsed_ast;
 %type <node> save_stmt external_stmt intrinsic_stmt
 %type <node> access_stmt dimension_stmt dimension_decl
 %type <list> dimension_decl_list
-/* Phase 6: Allocation */
 %type <node> allocate_stmt deallocate_stmt nullify_stmt allocation
 %type <list> allocation_list
 %type <node> pointer_assignment_stmt
-/* Array constructor with implied-do */
 %type <node> ac_implied_do do_spec
 %type <list> expr_list
-/* Phase 7: Program units */
 %type <node> block_data block_data_stmt end_block_data_stmt
 %type <node> entry_stmt
-/* Phase 8: FORMAT statement */
 %type <node> format_stmt
-/* Phase 11: INCLUDE statement */
 %type <node> include_stmt
-/* Phase 9: Operator/Assignment interfaces */
 %type <node> defined_operator
-/* Phase 10: Function prefixes */
 %type <node> function_prefix
-/* Fortran keywords are not reserved - they can be used as identifiers */
 %type <name> name
 
 /* ========== Start Symbol ========== */
@@ -654,369 +632,89 @@ end_interface_stmt
         { $$ = NULL; }
     ;
 
+/* Specification statements for program body */
+body_spec_stmt
+    : type_declaration_stmt
+    | implicit_stmt
+    | parameter_stmt
+    | use_stmt
+    | derived_type_def
+    | data_stmt
+    | common_stmt
+    | equivalence_stmt
+    | namelist_stmt
+    | save_stmt
+    | external_stmt
+    | intrinsic_stmt
+    | access_stmt
+    | dimension_stmt
+    | interface_block
+    | format_stmt
+    | include_stmt
+    ;
+
+/* Executable statements for program body */
+body_exec_stmt
+    : assignment_stmt
+    | if_construct
+    | do_construct
+    | print_stmt
+    | call_stmt
+    | if_stmt
+    | read_stmt
+    | write_stmt
+    | open_stmt
+    | close_stmt
+    | inquire_stmt
+    | backspace_stmt
+    | rewind_stmt
+    | endfile_stmt
+    | select_case_construct
+    | where_construct
+    | where_stmt
+    | goto_stmt
+    | computed_goto_stmt
+    | arithmetic_if_stmt
+    | pause_stmt
+    | assign_stmt
+    | assigned_goto_stmt
+    | pointer_assignment_stmt
+    | allocate_stmt
+    | deallocate_stmt
+    | nullify_stmt
+    | entry_stmt
+    | labeled_stmt
+    | labeled_do_stmt
+    | KW_CONTINUE_TOK EOS { $$ = ast_continue_stmt(); }
+    | KW_CYCLE_TOK EOS { $$ = ast_cycle_stmt(NULL); }
+    | KW_CYCLE_TOK NAME EOS { $$ = ast_cycle_stmt($2.str); }
+    | KW_EXIT_TOK EOS { $$ = ast_exit_stmt(NULL); }
+    | KW_EXIT_TOK NAME EOS { $$ = ast_exit_stmt($2.str); }
+    | KW_RETURN_TOK EOS { $$ = ast_return_stmt(NULL); }
+    | KW_RETURN_TOK expr EOS { $$ = ast_return_stmt($2); }
+    | KW_STOP_TOK EOS { $$ = ast_stop_stmt(NULL); }
+    | KW_STOP_TOK expr EOS { $$ = ast_stop_stmt($2); }
+    ;
+
 /* Program body gathers all specification and execution statements */
 program_body
     : /* empty */
         { $$.spec = NULL; $$.exec = NULL; }
-    | program_body type_declaration_stmt
+    | program_body body_spec_stmt
         {
             if ($1.spec == NULL) $$.spec = ast_list_new();
             else $$.spec = $1.spec;
             ast_list_append($$.spec, $2);
             $$.exec = $1.exec;
         }
-    | program_body implicit_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body parameter_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body use_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body assignment_stmt
+    | program_body body_exec_stmt
         {
             $$.spec = $1.spec;
             if ($1.exec == NULL) $$.exec = ast_list_new();
             else $$.exec = $1.exec;
             ast_list_append($$.exec, $2);
-        }
-    | program_body if_construct
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body do_construct
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body print_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body call_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body if_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body simple_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body read_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body write_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body open_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body close_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body inquire_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body backspace_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body rewind_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body endfile_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    /* New control constructs */
-    | program_body select_case_construct
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body where_construct
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body where_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body goto_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body computed_goto_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body arithmetic_if_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body pause_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body assign_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body assigned_goto_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body pointer_assignment_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body allocate_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body deallocate_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body nullify_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    /* Specification statements */
-    | program_body derived_type_def
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body data_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body common_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body equivalence_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body namelist_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body save_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body external_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body intrinsic_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body access_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body dimension_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body interface_block
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body entry_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body labeled_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body labeled_do_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body format_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
-        }
-    | program_body include_stmt
-        {
-            if ($1.spec == NULL) $$.spec = ast_list_new();
-            else $$.spec = $1.spec;
-            ast_list_append($$.spec, $2);
-            $$.exec = $1.exec;
         }
     ;
-
-simple_stmt
-    : KW_CONTINUE_TOK EOS
-        { $$ = ast_continue_stmt(); }
-    | KW_CYCLE_TOK EOS
-        { $$ = ast_cycle_stmt(NULL); }
-    | KW_CYCLE_TOK NAME EOS
-        { $$ = ast_cycle_stmt($2.str); }
-    | KW_EXIT_TOK EOS
-        { $$ = ast_exit_stmt(NULL); }
-    | KW_EXIT_TOK NAME EOS
-        { $$ = ast_exit_stmt($2.str); }
-    | KW_RETURN_TOK EOS
-        { $$ = ast_return_stmt(NULL); }
-    | KW_RETURN_TOK expr EOS
-        { $$ = ast_return_stmt($2); }
-    | KW_STOP_TOK EOS
-        { $$ = ast_stop_stmt(NULL); }
-    | KW_STOP_TOK expr EOS
-        { $$ = ast_stop_stmt($2); }
 
 /* ========== Specification Part ========== */
 
@@ -1258,15 +956,6 @@ execution_part_list
         { $$ = ast_list_single($1); }
     | execution_part_list executable_stmt
         { ast_list_append($1, $2); $$ = $1; }
-    ;
-
-executable_construct
-    : action_stmt
-        { $$ = $1; }
-    | if_construct
-        { $$ = $1; }
-    | do_construct
-        { $$ = $1; }
     ;
 
 executable_stmt
@@ -1950,15 +1639,7 @@ assigned_goto_stmt
 
 /* Labeled statement (for GOTO targets) */
 labeled_stmt
-    : INT_LIT simple_stmt
-        { $$ = ast_labeled_stmt($1, $2); }
-    | INT_LIT assignment_stmt
-        { $$ = ast_labeled_stmt($1, $2); }
-    | INT_LIT if_stmt
-        { $$ = ast_labeled_stmt($1, $2); }
-    | INT_LIT call_stmt
-        { $$ = ast_labeled_stmt($1, $2); }
-    | INT_LIT print_stmt
+    : INT_LIT action_stmt
         { $$ = ast_labeled_stmt($1, $2); }
     | INT_LIT goto_stmt
         { $$ = ast_labeled_stmt($1, $2); }
