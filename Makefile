@@ -36,8 +36,8 @@ c/parser: c/lex.yy.c c/y.tab.c c/ast.c
 c/lex.yy.c: c/c.l c/y.tab.h
 	cd c && $(abspath $(LEX)) c.l
 
-c/y.tab.c c/y.tab.h: c/c.y
-	cd c && $(abspath $(YACC)) -d c.y
+c/y.tab.c c/y.tab.h: c/c99.y
+	cd c && $(abspath $(YACC)) -d c99.y
 
 # Fortran parser (custom tokenizer, not lex)
 .PHONY: fortran
@@ -59,8 +59,8 @@ javascript/parser: javascript/lex.yy.c javascript/y.tab.c javascript/ast.c javas
 javascript/lex.yy.c: javascript/js.l javascript/y.tab.h
 	cd javascript && $(abspath $(LEX)) js.l
 
-javascript/y.tab.c javascript/y.tab.h: javascript/js.y
-	cd javascript && $(abspath $(YACC)) -d js.y
+javascript/y.tab.c javascript/y.tab.h: javascript/es51.y
+	cd javascript && $(abspath $(YACC)) -d es51.y
 
 # Run tests
 .PHONY: check
