@@ -144,6 +144,7 @@ clean:
 	rm -f javascript/y.tab.c javascript/y.tab.h
 	rm -f javascript/y.output
 	rm -f javascript/*.o
+	rm -f *.mod  # Fortran module files from 'make syntax'
 
 # Help target
 .PHONY: help
