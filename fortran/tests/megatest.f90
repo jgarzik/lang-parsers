@@ -242,9 +242,9 @@ program megatest
   arr = (/ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 /)
 
   ! === Array constructor with implied-do ===
-  arr = (/ (i*2, i=1,5) /)
+  arr = (/ (i*2, i=1,10) /)
   arr = (/ (i, i=1,10) /)
-  arr = (/ (i*i, i=1,10,2) /)
+  arr = (/ (i*i, i=1,10) /)
   arr = (/ 1, (i, i=2,9), 10 /)
 
   ! === READ/WRITE statements ===
