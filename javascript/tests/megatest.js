@@ -22,6 +22,8 @@ false;
 1.5e10;
 0xDEADBEEF;
 0x123abc;
+0XFF;           // uppercase X
+0XDEADBEEF;     // uppercase X
 // Octal literals (legacy, non-strict mode)
 0777;
 01234567;
@@ -39,6 +41,13 @@ false;
 "\u0041";
 "line \
 continuation";
+// Additional escape sequences
+"\0";           // NUL
+"\b";           // backspace
+"\f";           // form feed
+"\v";           // vertical tab
+"\r";           // carriage return
+"\0\b\f\v\r\n\t";  // all escapes combined
 
 // Regular expressions
 /simple/;
@@ -48,6 +57,39 @@ continuation";
 /[^negated]/;
 /nested[[\]]/;
 /escaped\//;
+// All flag combinations
+/a/g;
+/a/i;
+/a/m;
+/a/gi;
+/a/gm;
+/a/im;
+/a/gim;
+/a/mig;         // order doesn't matter
+// More regex patterns
+/^$/;           // anchors
+/a+/;           // one or more
+/a*/;           // zero or more
+/a?/;           // optional
+/a+?/;          // non-greedy
+/a{3}/;         // exact count
+/a{1,3}/;       // range
+/\d\w\s/;       // character class escapes
+/\D\W\S/;       // negated class escapes
+/[\b]/;         // backspace in char class
+/[a-z]/;        // range
+/[^a-z]/;       // negated range
+/(?:a)/;        // non-capturing group
+/(a)/;          // capturing group
+/(a)\1/;        // backreference
+/a|b/;          // alternation
+/a|b|c/;        // multiple alternation
+/./;            // any char
+/\./;           // escaped dot
+/$/;            // end anchor
+/^/;            // start anchor
+/\b/;           // word boundary
+/\B/;           // non-word boundary
 
 // ============================================================
 // IDENTIFIERS AND THIS
@@ -94,6 +136,10 @@ fo\u006f;        // "foo" - escape at end
     set x(v) { this._x = v; }
 });
 
+// Duplicate keys (valid syntax)
+({a: 1, a: 2});
+({a: 1, b: 2, a: 3});
+
 // ============================================================
 // PRIMARY EXPRESSIONS
 // ============================================================
@@ -123,6 +169,15 @@ new Foo;
 new Foo();
 new Foo(1, 2);
 new a.b.c();
+// Complex new expressions
+new new Foo;
+new new Foo();
+new Foo().bar;
+new Foo().bar();
+new Foo()[0];
+new (Foo.Bar)();
+new Foo.Bar();
+new Foo.Bar.Baz();
 
 // ============================================================
 // CALL EXPRESSIONS
@@ -273,6 +328,45 @@ a ? b : c = d;
 a = b = c;
 
 // ============================================================
+// COMPLEX EXPRESSIONS
+// ============================================================
+
+// Deeply nested parentheses
+((((a))));
+(((1 + 2)));
+((a + b) * (c + d));
+
+// Deep member/subscript chains
+a.b.c.d.e.f;
+a[0][1][2][3];
+a.b[0].c[1].d;
+
+// Deep call chains
+a()()()();
+a.b().c().d();
+a()[0]().b;
+
+// Nested ternaries
+a ? b : c ? d : e;
+a ? b ? c : d : e;
+a ? b ? c : d : e ? f : g;
+
+// Complex combined expressions
+a.b().c[0].d();
+new Foo().bar().baz;
+(a || b) && (c || d);
+a ? b.c : d.e;
+
+// ============================================================
+// BLOCK STATEMENT
+// ============================================================
+
+{ }
+{ a; }
+{ a; b; c; }
+{ var x = 1; x++; }
+
+// ============================================================
 // VAR STATEMENT
 // ============================================================
 
@@ -330,6 +424,11 @@ for (var i = 0, j = 10; i < j; i++, j--) x;
 // for-in
 for (x in y) z;
 for (var x in y) z;
+// for-in with complex LHS
+for (a.b in c) d;
+for (a[0] in c) d;
+for (a.b.c in d) e;
+for (a[0][1] in b) c;
 
 // ============================================================
 // CONTINUE AND BREAK
@@ -405,6 +504,10 @@ try {
 } finally {
     cleanup();
 }
+// Empty bodies
+try { } catch (e) { }
+try { } finally { }
+try { } catch (e) { } finally { }
 
 // ============================================================
 // DEBUGGER STATEMENT
@@ -433,6 +536,14 @@ var g = function named() {};
 var h = function(a, b) { return a + b; };
 (function() {})();
 (function(x) { return x; })(42);
+// Function expressions in various contexts
+(function f() {})();
+[function() {}];
+[function f() {}];
+({a: function() {}});
+({a: function f() {}});
+(function() { function inner() {} })();
+1, function() {};
 
 // ============================================================
 // STRICT MODE DIRECTIVE
@@ -481,6 +592,24 @@ x - /a/;
 (/a/);
 !/a/.test(x);
 typeof /a/;
+// More regex contexts
+for (;;) /a/;
+do /a/; while (0);
+1, /a/;
+void /a/;
+delete /a/;
+x * /a/;
+x % /a/;
+x < /a/;
+x > /a/;
+x & /a/;
+x | /a/;
+x ^ /a/;
+x && /a/;
+x || /a/;
+x ? /a/ : /b/;
+new /a/;
+x << /a/;
 
 // ============================================================
 // ASI (AUTOMATIC SEMICOLON INSERTION)
