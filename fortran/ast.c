@@ -244,7 +244,6 @@ enum {
     END_DO,
     END_SELECT,
     END_WHERE,
-    END_FORALL,
     END_TYPE,
     END_INTERFACE
 };
@@ -557,30 +556,6 @@ AstNode *ast_elsewhere_block(AstNode *cond, AstNode *block) {
     return n;
 }
 
-/* ========== FORALL ========== */
-
-AstNode *ast_forall_construct(AstList *triplets, AstNode *mask, AstNode *body) {
-    AstNode *n = alloc_node(AST_FORALL_CONSTRUCT);
-    n->data.stmt_list.stmts = triplets;
-    /* Use do_while structure to store mask and body */
-    return n;
-}
-
-AstNode *ast_forall_stmt(AstList *triplets, AstNode *mask, AstNode *stmt) {
-    AstNode *n = alloc_node(AST_FORALL_STMT);
-    n->data.stmt_list.stmts = triplets;
-    return n;
-}
-
-AstNode *ast_forall_triplet(const char *var, AstNode *start, AstNode *end, AstNode *stride) {
-    AstNode *n = alloc_node(AST_FORALL_TRIPLET);
-    n->data.do_control.var = dup_str(var);
-    n->data.do_control.start = start;
-    n->data.do_control.end = end;
-    n->data.do_control.stride = stride;
-    return n;
-}
-
 /* ========== GOTO ========== */
 
 AstNode *ast_goto_stmt(int label) {
@@ -795,7 +770,6 @@ const char *ast_kind_name(AstKind kind) {
         "DO_CONSTRUCT", "DO_WHILE", "DO_CONTROL",
         "SELECT_CASE", "CASE_BLOCK", "CASE_SELECTOR",
         "WHERE_STMT", "WHERE_CONSTRUCT", "ELSEWHERE_BLOCK",
-        "FORALL_STMT", "FORALL_CONSTRUCT", "FORALL_TRIPLET",
         "GOTO_STMT", "COMPUTED_GOTO", "ASSIGNED_GOTO",
         "READ_STMT", "WRITE_STMT", "PRINT_STMT",
         "OPEN_STMT", "CLOSE_STMT", "INQUIRE_STMT",

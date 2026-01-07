@@ -1,5 +1,5 @@
 /*
- * fortran.y - Fortran 90 POSIX Yacc Grammar
+ * fortran90.y - Fortran 90 POSIX Yacc Grammar
  *
  * Covers: declarations, expressions, control constructs, I/O
  */
@@ -120,8 +120,6 @@ extern AstNode *parsed_ast;
 %token <name> KW_CONTAINS_TOK 542
 %token <name> KW_RESULT_TOK 543
 %token <name> KW_RECURSIVE_TOK 544
-%token <name> KW_PURE_TOK 545
-%token <name> KW_ELEMENTAL_TOK 546
 
 /* Phase 2: I/O tokens */
 %token <name> KW_READ_TOK 550
@@ -149,8 +147,6 @@ extern AstNode *parsed_ast;
 %token <name> KW_WHERE_TOK 574
 %token <name> KW_ELSEWHERE_TOK 575
 %token <name> KW_ENDWHERE_TOK 576
-%token <name> KW_FORALL_TOK 577
-%token <name> KW_ENDFORALL_TOK 578
 %token <name> KW_GOTO_TOK 579
 %token <name> KW_GO_TOK 580
 %token <name> KW_TO_TOK 581
@@ -183,6 +179,7 @@ extern AstNode *parsed_ast;
 %token <name> KW_INCLUDE_TOK 615
 
 /* ========== Operator Precedence ========== */
+%left DEFINED_OP      /* User-defined binary operators (lowest precedence) */
 %left OP_EQV OP_NEQV
 %left OP_OR
 %left OP_AND
@@ -193,6 +190,7 @@ extern AstNode *parsed_ast;
 %left '*' '/'
 %right STARSTAR
 %right UMINUS UPLUS
+%right DEFINED_UNARY  /* User-defined unary operators (highest precedence) */
 
 /* ========== Non-terminal Types ========== */
 %type <node> program program_unit main_program
@@ -246,9 +244,6 @@ extern AstNode *parsed_ast;
 /* Phase 4: WHERE */
 %type <node> where_construct where_construct_stmt end_where_stmt elsewhere_stmt where_stmt
 %type <list> where_body_list masked_elsewhere_list
-/* Phase 4: FORALL */
-%type <node> forall_construct forall_construct_stmt end_forall_stmt forall_stmt forall_triplet
-%type <list> forall_triplet_list forall_body_list
 /* Phase 4: GOTO and labeled */
 %type <node> goto_stmt computed_goto_stmt arithmetic_if_stmt pause_stmt labeled_stmt assign_stmt assigned_goto_stmt
 %type <node> labeled_do_stmt
@@ -323,8 +318,6 @@ name
     | KW_RESULT_TOK { $$ = $1; }
     /* Other non-statement-starting keywords */
     | KW_RECURSIVE_TOK { $$ = $1; }
-    | KW_PURE_TOK { $$ = $1; }
-    | KW_ELEMENTAL_TOK { $$ = $1; }
     | KW_ONLY_TOK { $$ = $1; }
     | KW_PROCEDURE_TOK { $$ = $1; }
     | KW_DEFAULT_TOK { $$ = $1; }
@@ -410,18 +403,6 @@ subroutine_stmt
         { $$ = ast_name($3.str); }
     | KW_RECURSIVE_TOK KW_SUBROUTINE_TOK NAME '(' dummy_arg_list ')' EOS
         { $$ = ast_name($3.str); }
-    | KW_PURE_TOK KW_SUBROUTINE_TOK NAME EOS
-        { $$ = ast_name($3.str); }
-    | KW_PURE_TOK KW_SUBROUTINE_TOK NAME '(' ')' EOS
-        { $$ = ast_name($3.str); }
-    | KW_PURE_TOK KW_SUBROUTINE_TOK NAME '(' dummy_arg_list ')' EOS
-        { $$ = ast_name($3.str); }
-    | KW_ELEMENTAL_TOK KW_SUBROUTINE_TOK NAME EOS
-        { $$ = ast_name($3.str); }
-    | KW_ELEMENTAL_TOK KW_SUBROUTINE_TOK NAME '(' ')' EOS
-        { $$ = ast_name($3.str); }
-    | KW_ELEMENTAL_TOK KW_SUBROUTINE_TOK NAME '(' dummy_arg_list ')' EOS
-        { $$ = ast_name($3.str); }
     ;
 
 end_subroutine_stmt
@@ -494,10 +475,6 @@ function_stmt
 function_prefix
     : KW_RECURSIVE_TOK
         { $$ = ast_attr_spec(ATTR_RECURSIVE, NULL); }
-    | KW_PURE_TOK
-        { $$ = ast_attr_spec(ATTR_PURE, NULL); }
-    | KW_ELEMENTAL_TOK
-        { $$ = ast_attr_spec(ATTR_ELEMENTAL, NULL); }
     ;
 
 end_function_stmt
@@ -830,20 +807,6 @@ program_body
             ast_list_append($$.exec, $2);
         }
     | program_body where_stmt
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body forall_construct
-        {
-            $$.spec = $1.spec;
-            if ($1.exec == NULL) $$.exec = ast_list_new();
-            else $$.exec = $1.exec;
-            ast_list_append($$.exec, $2);
-        }
-    | program_body forall_stmt
         {
             $$.spec = $1.spec;
             if ($1.exec == NULL) $$.exec = ast_list_new();
@@ -1484,6 +1447,8 @@ expr
         { $$ = ast_binop(OP_EQV, $1, $3); }
     | expr OP_NEQV or_expr
         { $$ = ast_binop(OP_NEQV, $1, $3); }
+    | expr DEFINED_OP expr
+        { $$ = ast_binop(OP_DEFINED, $1, $3); }
     ;
 
 or_expr
@@ -1575,6 +1540,8 @@ unary_expr
         { $$ = ast_unaryop(OP_POS, $2); }
     | '-' unary_expr %prec UMINUS
         { $$ = ast_unaryop(OP_NEG, $2); }
+    | DEFINED_OP unary_expr %prec DEFINED_UNARY
+        { $$ = ast_unaryop(OP_DEFINED, $2); }
     ;
 
 primary
@@ -1922,63 +1889,6 @@ end_where_stmt
 where_stmt
     : KW_WHERE_TOK '(' expr ')' assignment_stmt
         { $$ = ast_where_stmt($3, $5); }
-    ;
-
-/* ========== FORALL Construct ========== */
-
-forall_construct
-    : forall_construct_stmt forall_body_list end_forall_stmt
-        { $$ = ast_forall_construct((AstList*)$1, NULL, ast_stmt_list($2)); }
-    ;
-
-forall_construct_stmt
-    : KW_FORALL_TOK '(' forall_triplet_list ')' EOS
-        { $$ = (AstNode*)$3; }
-    | KW_FORALL_TOK '(' forall_triplet_list ',' expr ')' EOS
-        { $$ = (AstNode*)$3; /* TODO: store mask */ }
-    ;
-
-forall_triplet_list
-    : forall_triplet
-        { $$ = ast_list_single($1); }
-    | forall_triplet_list ',' forall_triplet
-        { ast_list_append($1, $3); $$ = $1; }
-    ;
-
-forall_triplet
-    : NAME '=' expr ':' expr
-        { $$ = ast_forall_triplet($1.str, $3, $5, NULL); }
-    | NAME '=' expr ':' expr ':' expr
-        { $$ = ast_forall_triplet($1.str, $3, $5, $7); }
-    ;
-
-forall_body_list
-    : assignment_stmt
-        { $$ = ast_list_single($1); }
-    | forall_body_list assignment_stmt
-        { ast_list_append($1, $2); $$ = $1; }
-    | pointer_assignment_stmt
-        { $$ = ast_list_single($1); }
-    | forall_body_list pointer_assignment_stmt
-        { ast_list_append($1, $2); $$ = $1; }
-    | where_stmt
-        { $$ = ast_list_single($1); }
-    | forall_body_list where_stmt
-        { ast_list_append($1, $2); $$ = $1; }
-    ;
-
-end_forall_stmt
-    : KW_END_TOK KW_FORALL_TOK EOS
-        { $$ = NULL; }
-    | KW_ENDFORALL_TOK EOS
-        { $$ = NULL; }
-    ;
-
-forall_stmt
-    : KW_FORALL_TOK '(' forall_triplet_list ')' assignment_stmt
-        { $$ = ast_forall_stmt($3, NULL, $5); }
-    | KW_FORALL_TOK '(' forall_triplet_list ',' expr ')' assignment_stmt
-        { $$ = ast_forall_stmt($3, $5, $7); }
     ;
 
 /* ========== GOTO Statements ========== */

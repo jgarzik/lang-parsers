@@ -206,23 +206,6 @@ program megatest
   ! Single-line WHERE
   where (matrix > 0.0) result_arr = matrix
 
-  ! === FORALL construct ===
-  forall (i = 1:5)
-    arr(i) = i * 2
-  end forall
-
-  forall (i = 1:5, j = 1:5)
-    matrix(i, j) = i + j
-  end forall
-
-  ! FORALL with mask
-  forall (i = 1:5, arr(i) > 0)
-    arr(i) = arr(i) + 1
-  end forall
-
-  ! Single-line FORALL
-  forall (i = 1:10) arr(i) = 0
-
   ! === ALLOCATE/DEALLOCATE/NULLIFY ===
   allocate(dyn_arr(100))
   allocate(dyn_matrix(10, 10))
@@ -556,22 +539,6 @@ recursive function factorial(n) result(res)
   end if
 end function factorial
 
-! PURE function
-pure function add_pure(a, b)
-  implicit none
-  integer, intent(in) :: a, b
-  integer :: add_pure
-  add_pure = a + b
-end function add_pure
-
-! ELEMENTAL function
-elemental function square_elem(x)
-  implicit none
-  real, intent(in) :: x
-  real :: square_elem
-  square_elem = x * x
-end function square_elem
-
 ! RECURSIVE with type prefix
 recursive integer function fib(n) result(res)
   implicit none
@@ -582,13 +549,6 @@ recursive integer function fib(n) result(res)
     res = fib(n-1) + fib(n-2)
   end if
 end function fib
-
-! PURE with type prefix
-pure real function multiply_pure(a, b)
-  implicit none
-  real, intent(in) :: a, b
-  multiply_pure = a * b
-end function multiply_pure
 
 ! Operator interface module
 module operator_interface_test
@@ -624,6 +584,58 @@ contains
 
 end module operator_interface_test
 
+! User-defined operator module
+module custom_operator_test
+  implicit none
+
+  type :: myvec
+    real :: val
+  end type myvec
+
+  interface operator (.myadd.)
+    module procedure myvec_add
+  end interface
+
+  interface operator (.myneg.)
+    module procedure myvec_neg
+  end interface
+
+contains
+
+  function myvec_add(a, b) result(res)
+    type(myvec), intent(in) :: a, b
+    type(myvec) :: res
+    res%val = a%val + b%val
+  end function myvec_add
+
+  function myvec_neg(a) result(res)
+    type(myvec), intent(in) :: a
+    type(myvec) :: res
+    res%val = -a%val
+  end function myvec_neg
+
+end module custom_operator_test
+
+! Test using user-defined operators in expressions
+subroutine test_user_defined_ops
+  use custom_operator_test
+  implicit none
+  type(myvec) :: v1, v2, v3
+
+  v1%val = 1.0
+  v2%val = 2.0
+
+  ! Binary user-defined operator
+  v3 = v1 .myadd. v2
+
+  ! Unary user-defined operator
+  v3 = .myneg. v1
+
+  ! Combined with other expressions
+  v3 = .myneg. (v1 .myadd. v2)
+
+end subroutine test_user_defined_ops
+
 ! === Test new F90 features: subroutine prefixes, DIMENSION, IMPLICIT ===
 
 ! RECURSIVE SUBROUTINE
@@ -635,22 +647,6 @@ recursive subroutine recursive_sub(n)
     call recursive_sub(n)
   end if
 end subroutine recursive_sub
-
-! PURE SUBROUTINE
-pure subroutine pure_sub(a, b, result)
-  implicit none
-  integer, intent(in) :: a, b
-  integer, intent(out) :: result
-  result = a + b
-end subroutine pure_sub
-
-! ELEMENTAL SUBROUTINE
-elemental subroutine elemental_sub(x, y)
-  implicit none
-  real, intent(in) :: x
-  real, intent(out) :: y
-  y = x * 2.0
-end subroutine elemental_sub
 
 ! Test standalone DIMENSION statement
 subroutine test_dimension_stmt

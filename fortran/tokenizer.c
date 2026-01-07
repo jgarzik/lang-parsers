@@ -65,14 +65,12 @@ static const KeywordEntry keyword_table[] = {
     {"DIRECT", KW_DIRECT},
     {"DO", KW_DO},
     {"DOUBLE", KW_DOUBLE},
-    {"ELEMENTAL", KW_ELEMENTAL},
     {"ELSE", KW_ELSE},
     {"ELSEIF", KW_ELSEIF},
     {"ELSEWHERE", KW_ELSEWHERE},
     {"END", KW_END},
     {"ENDDO", KW_ENDDO},
     {"ENDFILE", KW_ENDFILE},
-    {"ENDFORALL", KW_ENDFORALL},
     {"ENDIF", KW_ENDIF},
     {"ENDSELECT", KW_ENDSELECT},
     {"ENDWHERE", KW_ENDWHERE},
@@ -86,7 +84,6 @@ static const KeywordEntry keyword_table[] = {
     {"FALSE", KW_FALSE},
     {"FILE", KW_FILE},
     {"FMT", KW_FMT},
-    {"FORALL", KW_FORALL},
     {"FORM", KW_FORM},
     {"FORMAT", KW_FORMAT},
     {"FORMATTED", KW_FORMATTED},
@@ -134,7 +131,6 @@ static const KeywordEntry keyword_table[] = {
     {"PROCEDURE", KW_PROCEDURE},
     {"PROGRAM", KW_PROGRAM},
     {"PUBLIC", KW_PUBLIC},
-    {"PURE", KW_PURE},
     {"READ", KW_READ},
     {"READWRITE", KW_READWRITE},
     {"REAL", KW_REAL},
@@ -615,8 +611,6 @@ static int scan_identifier(void) {
     case KW_CONTAINS:   return KW_CONTAINS_TOK;
     case KW_RESULT:     return KW_RESULT_TOK;
     case KW_RECURSIVE:  return KW_RECURSIVE_TOK;
-    case KW_PURE:       return KW_PURE_TOK;
-    case KW_ELEMENTAL:  return KW_ELEMENTAL_TOK;
     /* Phase 2: I/O */
     case KW_READ:       return KW_READ_TOK;
     case KW_WRITE:      return KW_WRITE_TOK;
@@ -641,8 +635,6 @@ static int scan_identifier(void) {
     case KW_WHERE:      return KW_WHERE_TOK;
     case KW_ELSEWHERE:  return KW_ELSEWHERE_TOK;
     case KW_ENDWHERE:   return KW_ENDWHERE_TOK;
-    case KW_FORALL:     return KW_FORALL_TOK;
-    case KW_ENDFORALL:  return KW_ENDFORALL_TOK;
     case KW_GOTO:       return KW_GOTO_TOK;
     case KW_GO:         return KW_GO_TOK;
     case KW_TO:         return KW_TO_TOK;

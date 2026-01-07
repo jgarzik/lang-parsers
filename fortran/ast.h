@@ -41,9 +41,7 @@ typedef enum {
     ATTR_INTRINSIC,
     ATTR_PRIVATE,
     ATTR_PUBLIC,
-    ATTR_RECURSIVE,
-    ATTR_PURE,
-    ATTR_ELEMENTAL
+    ATTR_RECURSIVE
 } AttributeKind;
 
 /* ========== Generic Spec Kinds (for interfaces) ========== */
@@ -184,9 +182,6 @@ typedef enum {
     AST_WHERE_STMT,
     AST_WHERE_CONSTRUCT,
     AST_ELSEWHERE_BLOCK,
-    AST_FORALL_STMT,
-    AST_FORALL_CONSTRUCT,
-    AST_FORALL_TRIPLET,
 
     /* GOTO */
     AST_GOTO_STMT,
@@ -637,11 +632,6 @@ AstNode *ast_case_selector(bool is_default, AstList *ranges);
 AstNode *ast_where_construct(AstNode *cond, AstNode *body, AstList *elsewhere, AstNode *default_else);
 AstNode *ast_where_stmt(AstNode *cond, AstNode *stmt);
 AstNode *ast_elsewhere_block(AstNode *cond, AstNode *block);
-
-/* FORALL */
-AstNode *ast_forall_construct(AstList *triplets, AstNode *mask, AstNode *body);
-AstNode *ast_forall_stmt(AstList *triplets, AstNode *mask, AstNode *stmt);
-AstNode *ast_forall_triplet(const char *var, AstNode *start, AstNode *end, AstNode *stride);
 
 /* GOTO */
 AstNode *ast_goto_stmt(int label);

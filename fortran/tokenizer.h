@@ -36,8 +36,6 @@ typedef enum {
     KW_ENTRY,
     KW_RESULT,
     KW_RECURSIVE,
-    KW_PURE,
-    KW_ELEMENTAL,
 
     /* Type specifiers */
     KW_INTEGER,
@@ -96,8 +94,6 @@ typedef enum {
     KW_WHERE,
     KW_ELSEWHERE,
     KW_ENDWHERE,
-    KW_FORALL,
-    KW_ENDFORALL,
 
     /* Execution control */
     KW_CALL,

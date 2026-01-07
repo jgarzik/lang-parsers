@@ -46,8 +46,8 @@ fortran: fortran/parser
 fortran/parser: fortran/tokenizer.c fortran/y.tab.c fortran/ast.c fortran/tokenizer.h fortran/ast.h
 	$(CC) $(CFLAGS) -o $@ fortran/tokenizer.c fortran/y.tab.c fortran/ast.c
 
-fortran/y.tab.c fortran/y.tab.h: fortran/fortran.y
-	cd fortran && $(abspath $(YACC)) -d fortran.y
+fortran/y.tab.c fortran/y.tab.h: fortran/fortran90.y
+	cd fortran && $(abspath $(YACC)) -d fortran90.y
 
 # Run tests
 .PHONY: check
