@@ -22,6 +22,10 @@ static TokenizerState g_state;
 int yylineno = 1;
 YYSTYPE yylval;
 
+/* Pending token for multi-token sequences (e.g., FORMAT followed by spec) */
+static int pending_token = 0;
+static char *pending_sval = NULL;
+
 /* Parsed AST root */
 AstNode *parsed_ast = NULL;
 
@@ -533,6 +537,9 @@ static bool read_fixed_form_statement(void) {
 
 /* ========== Token Scanners ========== */
 
+/* Forward declaration */
+static int scan_format_spec(void);
+
 static int scan_identifier(void) {
     char *start = g_state.cursor;
 
@@ -620,7 +627,16 @@ static int scan_identifier(void) {
     case KW_BACKSPACE:  return KW_BACKSPACE_TOK;
     case KW_REWIND:     return KW_REWIND_TOK;
     case KW_ENDFILE:    return KW_ENDFILE_TOK;
-    case KW_FORMAT:     return KW_FORMAT_TOK;
+    case KW_FORMAT: {
+        /* After FORMAT keyword, scan the format spec as a blob */
+        int fmt_tok = scan_format_spec();
+        if (fmt_tok == FORMAT_SPEC) {
+            /* Store format spec for next yylex call */
+            pending_token = FORMAT_SPEC;
+            pending_sval = yylval.sval;
+        }
+        return KW_FORMAT_TOK;
+    }
     /* Phase 3: MODULE/USE */
     case KW_MODULE:     return KW_MODULE_TOK;
     case KW_USE:        return KW_USE_TOK;
@@ -848,6 +864,61 @@ static int scan_boz(char base) {
     return BOZ_LIT;
 }
 
+/* Scan a FORMAT specification as a blob (everything from '(' to matching ')')
+ * Returns the content including parentheses as a string.
+ */
+static int scan_format_spec(void) {
+    /* Skip whitespace before '(' */
+    while (is_whitespace(*g_state.cursor)) {
+        g_state.cursor++;
+    }
+
+    if (*g_state.cursor != '(') {
+        return -1;  /* No format spec found */
+    }
+
+    char *start = g_state.cursor;
+    int paren_depth = 0;
+
+    /* Scan until matching ')' */
+    while (*g_state.cursor && *g_state.cursor != '\0') {
+        char c = *g_state.cursor;
+        if (c == '(') {
+            paren_depth++;
+        } else if (c == ')') {
+            paren_depth--;
+            if (paren_depth == 0) {
+                g_state.cursor++;  /* Include closing ')' */
+                break;
+            }
+        } else if (c == '\'' || c == '"') {
+            /* Skip quoted strings */
+            char delim = c;
+            g_state.cursor++;
+            while (*g_state.cursor && *g_state.cursor != delim) {
+                if (*g_state.cursor == delim && *(g_state.cursor + 1) == delim) {
+                    g_state.cursor += 2;  /* Skip doubled quote */
+                } else {
+                    g_state.cursor++;
+                }
+            }
+            if (*g_state.cursor == delim) {
+                g_state.cursor++;  /* Skip closing quote */
+            }
+            continue;
+        }
+        g_state.cursor++;
+    }
+
+    int len = g_state.cursor - start;
+    char *text = malloc(len + 1);
+    memcpy(text, start, len);
+    text[len] = '\0';
+
+    yylval.sval = text;
+    return FORMAT_SPEC;
+}
+
 /* Scan a dot operator: .AND., .OR., .NOT., .EQ., .NE., .LT., .LE., .GT., .GE.
  * Also handles .TRUE., .FALSE., and user-defined operators .name.
  */
@@ -976,6 +1047,17 @@ int yylex(void) {
 }
 
 static int yylex_internal(void) {
+    /* Check for pending token first */
+    if (pending_token != 0) {
+        int tok = pending_token;
+        pending_token = 0;
+        if (pending_sval) {
+            yylval.sval = pending_sval;
+            pending_sval = NULL;
+        }
+        return tok;
+    }
+
     if (g_state.eof_reached) {
         return 0;
     }
@@ -994,6 +1076,13 @@ static int yylex_internal(void) {
             return 0;
         }
         yylineno = g_state.statement_start_line;
+
+        /* Return label as INT_LIT if present (fixed-form columns 1-5) */
+        if (g_state.have_label) {
+            yylval.ival = g_state.statement_label;
+            g_state.have_label = false;  /* Clear so we don't return it again */
+            return INT_LIT;
+        }
     }
 
     /* Skip whitespace */

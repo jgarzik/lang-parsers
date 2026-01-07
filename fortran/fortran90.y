@@ -44,6 +44,7 @@ extern AstNode *parsed_ast;
 %token <sval> CHAR_LIT 261
 %token <sval> BOZ_LIT 262
 %token EOS 263
+%token <sval> FORMAT_SPEC 264
 
 /* Multi-character operators */
 %token COLONCOLON 300       /* :: */
@@ -1003,6 +1004,8 @@ assignment_stmt
 
 if_stmt
     : KW_IF_TOK '(' expr ')' action_stmt
+        { $$ = ast_if_stmt($3, $5); }
+    | KW_IF_TOK '(' expr ')' goto_stmt
         { $$ = ast_if_stmt($3, $5); }
     ;
 
@@ -1967,14 +1970,11 @@ entry_stmt
     ;
 
 /* ========== FORMAT Statement ========== */
-/* Note: FORMAT edit descriptors (I5, F10.3, etc.) are not fully parsed.
-   This accepts empty format or string literal format specs. */
+/* FORMAT specs are captured as a blob by the tokenizer */
 
 format_stmt
-    : INT_LIT KW_FORMAT_TOK '(' ')' EOS
-        { $$ = ast_format_stmt($1, ""); }
-    | INT_LIT KW_FORMAT_TOK '(' CHAR_LIT ')' EOS
-        { $$ = ast_format_stmt($1, $4); }
+    : INT_LIT KW_FORMAT_TOK FORMAT_SPEC EOS
+        { $$ = ast_format_stmt($1, $3); }
     ;
 
 /* ========== INCLUDE Statement ========== */
