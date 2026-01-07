@@ -53,8 +53,8 @@ fortran/y.tab.c fortran/y.tab.h: fortran/fortran90.y
 .PHONY: javascript
 javascript: javascript/parser
 
-javascript/parser: javascript/lex.yy.c javascript/y.tab.c javascript/ast.c
-	$(CC) $(CFLAGS) -o $@ javascript/lex.yy.c javascript/y.tab.c javascript/ast.c
+javascript/parser: javascript/lex.yy.c javascript/y.tab.c javascript/ast.c javascript/js_shim.c
+	$(CC) $(CFLAGS) -o $@ javascript/lex.yy.c javascript/y.tab.c javascript/ast.c javascript/js_shim.c
 
 javascript/lex.yy.c: javascript/js.l javascript/y.tab.h
 	cd javascript && $(abspath $(LEX)) js.l

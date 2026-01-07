@@ -22,11 +22,16 @@ false;
 1.5e10;
 0xDEADBEEF;
 0x123abc;
+// Octal literals (legacy, non-strict mode)
+0777;
+01234567;
 
 // Strings
 "hello";
 'world';
 "with \"escape\"";
+// Octal escapes in strings (legacy)
+"\101\102\103";  // "ABC"
 'with \'escape\'';
 "line\ncontinuation";
 "tab\there";
@@ -53,6 +58,13 @@ _bar;
 $baz;
 abc123;
 this;
+
+// Unicode escape sequences in identifiers (ES5.1)
+\u0066oo;        // "foo" - escape at start
+f\u006fo;        // "foo" - escape in middle
+fo\u006f;        // "foo" - escape at end
+\u0024price;     // "$price" - $ via escape
+\u005fval;       // "_val" - _ via escape
 
 // ============================================================
 // ARRAY LITERALS
@@ -423,6 +435,28 @@ var h = function(a, b) { return a + b; };
 (function(x) { return x; })(42);
 
 // ============================================================
+// STRICT MODE DIRECTIVE
+// ============================================================
+
+// Function with strict mode directive
+function strictFunc() {
+    "use strict";
+    return this;
+}
+
+// Function with single-quote directive
+function strictFunc2() {
+    'use strict';
+    return 42;
+}
+
+// IIFE with strict mode
+(function() {
+    "use strict";
+    var x = 1;
+})();
+
+// ============================================================
 // REGEX VS DIVISION DISAMBIGUATION
 // ============================================================
 
@@ -453,12 +487,24 @@ typeof /a/;
 // ============================================================
 
 // After statement-ending tokens across newlines
-// Note: ASI not implemented - using explicit semicolons
-var x = 1;
-var y = 2;
+var asi_x = 1
+var asi_y = 2
 
 // Before closing brace
-{ var x = 1; }
+{ var asi_z = 1 }
 
-// At EOF
-var last = "test";
+// Multiple statements without semicolons
+var asi_a = 1
+var asi_b = 2
+var asi_c = 3
+
+// ASI with function
+function asi_func() {
+    return 42
+}
+
+// ASI doesn't apply inside object literals
+var asi_obj = {a: 1, b: 2}
+
+// At EOF (no semicolon needed)
+var last = "test"

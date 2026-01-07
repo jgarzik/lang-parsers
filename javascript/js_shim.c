@@ -37,6 +37,75 @@ static int cached_saw_line_term = 0;
 /* Pending semicolon injection */
 static int pending_semi = 0;
 
+/*
+ * Brace context tracking for ASI
+ * We need to distinguish block braces from object literal braces.
+ * Object literals are preceded by: ( [ : = , ? && || ! ~ + - * / % < > & | ^
+ * and various operators and keywords that expect expressions.
+ */
+#define MAX_BRACE_DEPTH 256
+static int brace_depth = 0;
+static int brace_is_object[MAX_BRACE_DEPTH];  /* 1 if this brace level is object literal */
+
+/* Returns true if token precedes an expression (so { would be object literal) */
+static int precedes_expression(int tok)
+{
+    switch (tok) {
+    case '(':
+    case '[':
+    case ':':
+    case ',':
+    case '=':
+    case '?':
+    case '!':
+    case '~':
+    case '+':
+    case '-':
+    case '*':
+    case '/':
+    case '%':
+    case '<':
+    case '>':
+    case '&':
+    case '|':
+    case '^':
+    case TOK_RETURN:
+    case TOK_THROW:
+    case TOK_CASE:
+    case TOK_NEW:
+    case TOK_DELETE:
+    case TOK_VOID:
+    case TOK_TYPEOF:
+    case TOK_IN:
+    case TOK_INSTANCEOF:
+    case TOK_EQEQ:
+    case TOK_NEQ:
+    case TOK_EQEQEQ:
+    case TOK_NEQEQ:
+    case TOK_LE:
+    case TOK_GE:
+    case TOK_ANDAND:
+    case TOK_OROR:
+    case TOK_SHL:
+    case TOK_SHR:
+    case TOK_USHR:
+    case TOK_ADD_ASSIGN:
+    case TOK_SUB_ASSIGN:
+    case TOK_MUL_ASSIGN:
+    case TOK_DIV_ASSIGN:
+    case TOK_MOD_ASSIGN:
+    case TOK_SHL_ASSIGN:
+    case TOK_SHR_ASSIGN:
+    case TOK_USHR_ASSIGN:
+    case TOK_AND_ASSIGN:
+    case TOK_OR_ASSIGN:
+    case TOK_XOR_ASSIGN:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 /* Error reporting */
 extern int yylineno;
 void yyerror(const char *msg);
@@ -230,6 +299,7 @@ static void cache_token(int tok)
 int yylex(void)
 {
     int tok;
+    int closing_brace_is_object = 0;  /* Track if current '}' closes object literal */
 
     /* Return pending injected semicolon */
     if (pending_semi) {
@@ -242,14 +312,41 @@ int yylex(void)
     /* Get next token */
     tok = get_next_raw_token();
 
+    /* Capture and reset line terminator flag (lexer sets it, we consume it) */
+    int saw_newline = g_saw_line_terminator;
+    g_saw_line_terminator = 0;
+
+    if (getenv("DEBUG_ASI")) fprintf(stderr, "ASI: tok=%d last=%d saw_nl=%d can_end=%d\n", tok, last_sig_tok, saw_newline, can_end_stmt(last_sig_tok));
+
+    /*
+     * Track brace context: when we see '{', determine if it's object literal or block
+     */
+    if (tok == '{') {
+        if (brace_depth < MAX_BRACE_DEPTH) {
+            brace_is_object[brace_depth] = precedes_expression(last_sig_tok);
+        }
+        brace_depth++;
+    }
+
     /*
      * ASI Rule 1: Insert semicolon before } if previous token can end statement
+     * BUT only in block context, NOT in object literal context
      */
-    if (tok == '}' && can_end_stmt(last_sig_tok)) {
-        cache_token(tok);
-        g_goal = GOAL_REGEXP;
-        last_sig_tok = ';';
-        return ';';
+    if (tok == '}') {
+        int is_object = 0;
+        if (brace_depth > 0) {
+            brace_depth--;
+            is_object = (brace_depth < MAX_BRACE_DEPTH) ? brace_is_object[brace_depth] : 0;
+        }
+        closing_brace_is_object = is_object;  /* Save for ASI Rule 3 */
+
+        /* Only inject ASI semicolon in block context, not object literal */
+        if (!is_object && can_end_stmt(last_sig_tok)) {
+            cache_token(tok);
+            g_goal = GOAL_REGEXP;
+            last_sig_tok = ';';
+            return ';';
+        }
     }
 
     /*
@@ -265,7 +362,7 @@ int yylex(void)
      * ASI Rule 3: Insert semicolon when there's a line terminator and
      * the previous token can end a statement
      */
-    if (g_saw_line_terminator && can_end_stmt(last_sig_tok)) {
+    if (saw_newline && can_end_stmt(last_sig_tok)) {
         /*
          * Restricted production check:
          * throw [no LineTerminator here] Expression
@@ -337,6 +434,15 @@ int yylex(void)
         case ',':
             /* Don't insert semicolon - token continues expression */
             break;
+
+        case '}':
+            /* '}' could close object literal (don't inject) or be after statement (check context) */
+            /* Use saved value from ASI Rule 1 processing */
+            if (closing_brace_is_object) {
+                break;  /* Closing object literal, don't inject */
+            }
+            /* Fall through to default - inject semicolon for block context */
+            /* FALLTHROUGH */
 
         default:
             /* Insert semicolon - token likely starts new statement */
