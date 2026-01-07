@@ -271,6 +271,9 @@ extern AstNode *parsed_ast;
 %type <node> allocate_stmt deallocate_stmt nullify_stmt allocation
 %type <list> allocation_list
 %type <node> pointer_assignment_stmt
+/* Array constructor with implied-do */
+%type <node> ac_implied_do do_spec
+%type <list> expr_list
 /* Phase 7: Program units */
 %type <node> block_data block_data_stmt end_block_data_stmt
 %type <node> entry_stmt
@@ -1593,8 +1596,12 @@ primary
         { $$ = ast_paren_expr($2); }
     | '(' expr ',' expr ')'
         { $$ = ast_complex(0, 0); /* Complex literal - values computed at runtime */ }
-    | LPAREN_SLASH actual_arg_list SLASH_RPAREN
+    | LPAREN_SLASH expr_list SLASH_RPAREN
         { $$ = ast_array_constructor($2); }
+    | LPAREN_SLASH SLASH_RPAREN
+        { $$ = ast_array_constructor(NULL); }  /* empty array */
+    | ac_implied_do
+        { $$ = $1; }
     ;
 
 designator
@@ -1669,6 +1676,43 @@ actual_arg
         { $$ = ast_actual_arg($1.str, $3); }
     | '*' INT_LIT
         { $$ = ast_actual_arg("*", ast_int($2)); }  /* Alternate return label */
+    ;
+
+/* ========== Array Constructor Support ========== */
+
+/* Simple expression list for array constructors */
+expr_list
+    : expr
+        { $$ = ast_list_single($1); }
+    | expr_list ',' expr
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+/* Do-specification: var = start, end [, step] */
+do_spec
+    : NAME '=' expr ',' expr
+        { $$ = ast_do_control($1.str, $3, $5, NULL); }
+    | NAME '=' expr ',' expr ',' expr
+        { $$ = ast_do_control($1.str, $3, $5, $7); }
+    ;
+
+/* Implied-do is part of PRIMARY (expression hierarchy).
+   Pattern: ( expr [, expr] , do-spec ) */
+ac_implied_do
+    : '(' expr ',' do_spec ')'
+        { $$ = ast_implied_do(ast_list_single($2),
+            ((AstNode*)$4)->data.do_control.var,
+            ((AstNode*)$4)->data.do_control.start,
+            ((AstNode*)$4)->data.do_control.end,
+            ((AstNode*)$4)->data.do_control.stride); }
+    | '(' expr ',' expr ',' do_spec ')'
+        { AstList *list = ast_list_single($2);
+          ast_list_append(list, $4);
+          $$ = ast_implied_do(list,
+            ((AstNode*)$6)->data.do_control.var,
+            ((AstNode*)$6)->data.do_control.start,
+            ((AstNode*)$6)->data.do_control.end,
+            ((AstNode*)$6)->data.do_control.stride); }
     ;
 
 /* ========== I/O Statements ========== */
