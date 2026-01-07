@@ -468,6 +468,13 @@ AstNode *ast_interface_block(AstNode *generic_spec, AstList *specs) {
     return n;
 }
 
+AstNode *ast_generic_spec(GenericKind kind, const char *operator_name) {
+    AstNode *n = alloc_node(AST_GENERIC_SPEC);
+    n->data.generic_spec.kind = kind;
+    n->data.generic_spec.operator_name = operator_name ? dup_str(operator_name) : NULL;
+    return n;
+}
+
 AstNode *ast_procedure_stmt(AstList *names) {
     AstNode *n = alloc_node(AST_PROCEDURE_STMT);
     n->data.stmt_list.stmts = names;
@@ -589,6 +596,13 @@ AstNode *ast_computed_goto(AstList *labels, AstNode *expr) {
     return n;
 }
 
+AstNode *ast_goto_assigned(const char *var, AstList *labels) {
+    AstNode *n = alloc_node(AST_ASSIGNED_GOTO);
+    n->data.computed_goto.labels = labels;
+    n->data.computed_goto.expr = ast_name(var);  /* store var name as expr */
+    return n;
+}
+
 AstNode *ast_arithmetic_if(AstNode *expr, int label1, int label2, int label3) {
     /* Store as computed goto with three labels */
     AstNode *n = alloc_node(AST_IF_STMT);
@@ -670,7 +684,14 @@ AstNode *ast_implicit_stmt(AstNode *type_spec, AstList *letter_specs) {
 
 AstNode *ast_format_stmt(int label, const char *format_str) {
     AstNode *n = alloc_node(AST_FORMAT_STMT);
-    n->data.labeled_stmt.label = label;
+    n->data.format_stmt.label = label;
+    n->data.format_stmt.format_spec = format_str ? dup_str(format_str) : NULL;
+    return n;
+}
+
+AstNode *ast_include_stmt(const char *filename) {
+    AstNode *n = alloc_node(AST_INCLUDE_STMT);
+    n->data.include_stmt.filename = filename ? dup_str(filename) : NULL;
     return n;
 }
 

@@ -97,4 +97,50 @@ C === CALL statements ===
       CALL DUMMY
 C === CONTINUE ===
       CONTINUE
+C === Labeled DO loops (F77 style) ===
+      DO 100 I = 1, 10
+        J = J + I
+  100 CONTINUE
+      DO 200, I = 1, 20, 2
+        J = J + I
+  200 CONTINUE
+C === GOTO statements ===
+      GOTO 300
+  300 CONTINUE
+C === Computed GOTO ===
+      I = 2
+      GOTO (400, 500, 600), I
+  400 CONTINUE
+      GOTO 700
+  500 CONTINUE
+      GOTO 700
+  600 CONTINUE
+  700 CONTINUE
+C === ASSIGN and Assigned GOTO (deleted F77 features) ===
+      ASSIGN 800 TO I
+      GOTO I
+  800 CONTINUE
+      ASSIGN 900 TO I
+      GOTO I, (800, 900, 1000)
+  900 CONTINUE
+ 1000 CONTINUE
       END PROGRAM FIXTEST
+
+C === Subroutine with alternate returns ===
+      SUBROUTINE ALTSUB(X, *, *)
+      REAL X
+      IF (X .LT. 0.0) RETURN 1
+      IF (X .GT. 0.0) RETURN 2
+      RETURN
+      END SUBROUTINE ALTSUB
+
+C === Test calling alternate returns ===
+      SUBROUTINE TESTALT
+      REAL VAL
+      VAL = 1.0
+      CALL ALTSUB(VAL, *100, *200)
+  100 CONTINUE
+      RETURN
+  200 CONTINUE
+      RETURN
+      END SUBROUTINE TESTALT

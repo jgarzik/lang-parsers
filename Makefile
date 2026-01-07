@@ -85,6 +85,18 @@ check: all
 	done
 	@echo "=== All tests passed ==="
 
+# Syntax check megatest files with native compilers
+.PHONY: syntax
+syntax:
+	@echo "=== Python syntax check ==="
+	@python3 -m py_compile python/tests/megatest.py && echo "python/tests/megatest.py: OK"
+	@echo "=== C syntax check ==="
+	@gcc -std=c99 -fsyntax-only c/tests/megatest.c && echo "c/tests/megatest.c: OK"
+	@echo "=== Fortran syntax check ==="
+	@gfortran -std=legacy -fsyntax-only fortran/tests/megatest.f && echo "fortran/tests/megatest.f: OK"
+	@gfortran -std=f95 -fsyntax-only fortran/tests/megatest.f90 && echo "fortran/tests/megatest.f90: OK"
+	@echo "=== All syntax checks passed ==="
+
 # Clean build artifacts
 .PHONY: clean
 clean:
@@ -111,6 +123,7 @@ help:
 	@echo "Targets:"
 	@echo "  make        - Build all parsers"
 	@echo "  make check  - Run parser tests"
+	@echo "  make syntax - Syntax check megatests with native compilers"
 	@echo "  make clean  - Remove generated files"
 	@echo "  make help   - Show this help message"
 	@echo ""

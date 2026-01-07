@@ -40,8 +40,18 @@ typedef enum {
     ATTR_EXTERNAL,
     ATTR_INTRINSIC,
     ATTR_PRIVATE,
-    ATTR_PUBLIC
+    ATTR_PUBLIC,
+    ATTR_RECURSIVE,
+    ATTR_PURE,
+    ATTR_ELEMENTAL
 } AttributeKind;
+
+/* ========== Generic Spec Kinds (for interfaces) ========== */
+typedef enum {
+    GENERIC_NAME,       /* INTERFACE name */
+    GENERIC_OPERATOR,   /* INTERFACE OPERATOR(op) */
+    GENERIC_ASSIGNMENT  /* INTERFACE ASSIGNMENT(=) */
+} GenericKind;
 
 /* ========== Operator Enum ========== */
 typedef enum {
@@ -138,6 +148,7 @@ typedef enum {
     AST_IMPLICIT_NONE,
     AST_PARAMETER_STMT,
     AST_FORMAT_STMT,
+    AST_INCLUDE_STMT,
     AST_ENTRY_STMT,
     AST_COMMON_STMT,
     AST_COMMON_BLOCK,
@@ -308,6 +319,12 @@ struct AstNode {
             int attr_kind;
             AstNode *value;
         } attr_spec;
+
+        /* Generic spec (for interfaces) */
+        struct {
+            int kind;           /* GenericKind */
+            char *operator_name;  /* For OPERATOR, the op symbol */
+        } generic_spec;
 
         /* Entity declaration */
         struct {
@@ -492,6 +509,17 @@ struct AstNode {
             AstNode *stmt;
         } labeled_stmt;
 
+        /* FORMAT statement */
+        struct {
+            int label;
+            char *format_spec;
+        } format_stmt;
+
+        /* Include statement */
+        struct {
+            char *filename;
+        } include_stmt;
+
         /* Statement/spec/exec lists */
         struct { AstList *stmts; } stmt_list;
 
@@ -591,6 +619,7 @@ AstNode *ast_rename(const char *local_name, const char *use_name);
 
 /* INTERFACE block */
 AstNode *ast_interface_block(AstNode *generic_spec, AstList *specs);
+AstNode *ast_generic_spec(GenericKind kind, const char *operator_name);
 AstNode *ast_procedure_stmt(AstList *names);
 
 /* I/O Statements */
@@ -617,6 +646,7 @@ AstNode *ast_forall_triplet(const char *var, AstNode *start, AstNode *end, AstNo
 /* GOTO */
 AstNode *ast_goto_stmt(int label);
 AstNode *ast_computed_goto(AstList *labels, AstNode *expr);
+AstNode *ast_goto_assigned(const char *var, AstList *labels);
 AstNode *ast_arithmetic_if(AstNode *expr, int label1, int label2, int label3);
 AstNode *ast_pause_stmt(AstNode *code);
 
@@ -634,6 +664,7 @@ AstNode *ast_external_stmt(AstList *names);
 AstNode *ast_intrinsic_stmt(AstList *names);
 AstNode *ast_implicit_stmt(AstNode *type_spec, AstList *letter_specs);
 AstNode *ast_format_stmt(int label, const char *format_str);
+AstNode *ast_include_stmt(const char *filename);
 
 /* Derived Types */
 AstNode *ast_derived_type_def(const char *name, AstList *components);

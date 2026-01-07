@@ -6,7 +6,7 @@ program megatest
 
   ! === Type declarations ===
   integer :: i, j, k
-  integer :: m = 0
+  integer :: m
   real :: x, y, z
   real(8) :: d1, d2
   double precision :: dp
@@ -34,7 +34,7 @@ program megatest
   integer, dimension(10) :: darr
 
   ! === SAVE, EXTERNAL, INTRINSIC statements ===
-  save i
+  save dp
   external dummy_external
   intrinsic sin, cos
 
@@ -506,3 +506,195 @@ contains
   end subroutine real_version
 
 end module interface_module
+
+! === Test new features: named constructs, operator interfaces, function prefixes ===
+
+! Test named constructs in a subroutine (to avoid multiple main programs)
+subroutine test_named_constructs
+  implicit none
+  integer :: i, j, x, code
+
+  ! Named DO construct
+  outer: do i = 1, 10
+    if (i > 5) exit outer
+  end do outer
+
+  ! Named IF construct
+  x = 5
+  check: if (x > 0) then
+    x = x + 1
+  else
+    x = 0
+  end if check
+
+  ! Named SELECT CASE construct
+  code = 1
+  dispatch: select case (code)
+    case (1)
+      print *, 'one'
+    case default
+      print *, 'other'
+  end select dispatch
+
+end subroutine test_named_constructs
+
+! RECURSIVE function
+recursive function factorial(n) result(res)
+  implicit none
+  integer, intent(in) :: n
+  integer :: res
+  if (n <= 1) then
+    res = 1
+  else
+    res = n * factorial(n - 1)
+  end if
+end function factorial
+
+! PURE function
+pure function add_pure(a, b)
+  implicit none
+  integer, intent(in) :: a, b
+  integer :: add_pure
+  add_pure = a + b
+end function add_pure
+
+! ELEMENTAL function
+elemental function square_elem(x)
+  implicit none
+  real, intent(in) :: x
+  real :: square_elem
+  square_elem = x * x
+end function square_elem
+
+! RECURSIVE with type prefix
+recursive integer function fib(n) result(res)
+  implicit none
+  integer, intent(in) :: n
+  if (n <= 2) then
+    res = 1
+  else
+    res = fib(n-1) + fib(n-2)
+  end if
+end function fib
+
+! PURE with type prefix
+pure real function multiply_pure(a, b)
+  implicit none
+  real, intent(in) :: a, b
+  multiply_pure = a * b
+end function multiply_pure
+
+! Operator interface module
+module operator_interface_test
+  implicit none
+
+  type :: vector2d
+    real :: x, y
+  end type vector2d
+
+  interface operator (+)
+    module procedure add_vectors
+  end interface
+
+  interface assignment (=)
+    module procedure assign_from_real
+  end interface
+
+contains
+
+  function add_vectors(v1, v2) result(res)
+    type(vector2d), intent(in) :: v1, v2
+    type(vector2d) :: res
+    res%x = v1%x + v2%x
+    res%y = v1%y + v2%y
+  end function add_vectors
+
+  subroutine assign_from_real(v, r)
+    type(vector2d), intent(out) :: v
+    real, intent(in) :: r
+    v%x = r
+    v%y = r
+  end subroutine assign_from_real
+
+end module operator_interface_test
+
+! === Test new F90 features: subroutine prefixes, DIMENSION, IMPLICIT ===
+
+! RECURSIVE SUBROUTINE
+recursive subroutine recursive_sub(n)
+  implicit none
+  integer, intent(inout) :: n
+  if (n > 0) then
+    n = n - 1
+    call recursive_sub(n)
+  end if
+end subroutine recursive_sub
+
+! PURE SUBROUTINE
+pure subroutine pure_sub(a, b, result)
+  implicit none
+  integer, intent(in) :: a, b
+  integer, intent(out) :: result
+  result = a + b
+end subroutine pure_sub
+
+! ELEMENTAL SUBROUTINE
+elemental subroutine elemental_sub(x, y)
+  implicit none
+  real, intent(in) :: x
+  real, intent(out) :: y
+  y = x * 2.0
+end subroutine elemental_sub
+
+! Test standalone DIMENSION statement
+subroutine test_dimension_stmt
+  implicit none
+  integer :: arr1
+  real :: matrix
+  integer :: arr2
+  dimension arr1(10)
+  dimension matrix(5, 5)
+  dimension :: arr2(20)
+  arr1(1) = 1
+  matrix(1, 1) = 1.0
+  arr2(1) = 2
+end subroutine test_dimension_stmt
+
+! Test full IMPLICIT statement
+subroutine test_implicit_stmt
+  implicit integer (i-n)
+  implicit real (a-h, o-z)
+  i = 1
+  j = 2
+  a = 1.0
+  x = 2.0
+end subroutine test_implicit_stmt
+
+! Test assumed-size arrays
+subroutine test_assumed_size(arr, n)
+  implicit none
+  integer, intent(in) :: n
+  integer, intent(in) :: arr(*)
+  integer :: i
+  do i = 1, n
+    print *, arr(i)
+  end do
+end subroutine test_assumed_size
+
+! Test assumed-size with explicit lower bound
+subroutine test_assumed_size_2d(matrix, rows)
+  implicit none
+  integer, intent(in) :: rows
+  real, intent(in) :: matrix(rows, *)
+  print *, matrix(1, 1)
+end subroutine test_assumed_size_2d
+
+! Test SEQUENCE in TYPE definition
+module test_sequence_module
+  implicit none
+  type :: seq_point
+    sequence
+    real :: x, y
+  end type seq_point
+end module test_sequence_module
+

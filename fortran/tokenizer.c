@@ -96,6 +96,7 @@ static const KeywordEntry keyword_table[] = {
     {"IF", KW_IF},
     {"IMPLICIT", KW_IMPLICIT},
     {"IN", KW_IN},
+    {"INCLUDE", KW_INCLUDE},
     {"INOUT", KW_INOUT},
     {"INQUIRE", KW_INQUIRE},
     {"INTEGER", KW_INTEGER},
@@ -667,6 +668,8 @@ static int scan_identifier(void) {
     case KW_ENTRY:      return KW_ENTRY_TOK;
     case KW_OPERATOR:   return KW_OPERATOR_TOK;
     case KW_ASSIGNMENT: return KW_ASSIGNMENT_TOK;
+    case KW_ASSIGN:     return KW_ASSIGN_TOK;
+    case KW_INCLUDE:    return KW_INCLUDE_TOK;
     default:            return NAME;
     }
 }

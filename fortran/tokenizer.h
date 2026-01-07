@@ -78,6 +78,7 @@ typedef enum {
     KW_EQUIVALENCE,
     KW_NAMELIST,
     KW_FORMAT,
+    KW_INCLUDE,
 
     /* Control flow keywords */
     KW_IF,

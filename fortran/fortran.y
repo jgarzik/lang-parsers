@@ -179,6 +179,8 @@ extern AstNode *parsed_ast;
 %token <name> KW_ENTRY_TOK 611
 %token <name> KW_OPERATOR_TOK 612
 %token <name> KW_ASSIGNMENT_TOK 613
+%token <name> KW_ASSIGN_TOK 614
+%token <name> KW_INCLUDE_TOK 615
 
 /* ========== Operator Precedence ========== */
 %left OP_EQV OP_NEQV
@@ -198,7 +200,8 @@ extern AstNode *parsed_ast;
 %type <body> program_body
 %type <node> specification_part execution_part
 %type <node> executable_construct simple_stmt
-%type <node> specification_stmt type_declaration_stmt implicit_none_stmt
+%type <node> specification_stmt type_declaration_stmt implicit_stmt implicit_spec implicit_type_name
+%type <list> implicit_spec_list letter_spec_list
 %type <node> parameter_stmt parameter_def
 %type <list> parameter_def_list
 %type <node> type_spec intrinsic_type_spec
@@ -247,7 +250,8 @@ extern AstNode *parsed_ast;
 %type <node> forall_construct forall_construct_stmt end_forall_stmt forall_stmt forall_triplet
 %type <list> forall_triplet_list forall_body_list
 /* Phase 4: GOTO and labeled */
-%type <node> goto_stmt computed_goto_stmt arithmetic_if_stmt pause_stmt labeled_stmt
+%type <node> goto_stmt computed_goto_stmt arithmetic_if_stmt pause_stmt labeled_stmt assign_stmt assigned_goto_stmt
+%type <node> labeled_do_stmt
 %type <list> label_list
 /* Phase 5: Declaration statements */
 %type <node> derived_type_def derived_type_stmt end_type_stmt component_def
@@ -261,7 +265,8 @@ extern AstNode *parsed_ast;
 %type <node> namelist_stmt namelist_group
 %type <list> namelist_group_list
 %type <node> save_stmt external_stmt intrinsic_stmt
-%type <node> access_stmt
+%type <node> access_stmt dimension_stmt dimension_decl
+%type <list> dimension_decl_list
 /* Phase 6: Allocation */
 %type <node> allocate_stmt deallocate_stmt nullify_stmt allocation
 %type <list> allocation_list
@@ -269,6 +274,14 @@ extern AstNode *parsed_ast;
 /* Phase 7: Program units */
 %type <node> block_data block_data_stmt end_block_data_stmt
 %type <node> entry_stmt
+/* Phase 8: FORMAT statement */
+%type <node> format_stmt
+/* Phase 11: INCLUDE statement */
+%type <node> include_stmt
+/* Phase 9: Operator/Assignment interfaces */
+%type <node> defined_operator
+/* Phase 10: Function prefixes */
+%type <node> function_prefix
 /* Fortran keywords are not reserved - they can be used as identifiers */
 %type <name> name
 
@@ -387,6 +400,25 @@ subroutine_stmt
         { $$ = ast_name($2.str); }
     | KW_SUBROUTINE_TOK NAME '(' dummy_arg_list ')' EOS
         { $$ = ast_name($2.str); /* TODO: store args */ }
+    /* Subroutine with prefix (RECURSIVE/PURE/ELEMENTAL) */
+    | KW_RECURSIVE_TOK KW_SUBROUTINE_TOK NAME EOS
+        { $$ = ast_name($3.str); }
+    | KW_RECURSIVE_TOK KW_SUBROUTINE_TOK NAME '(' ')' EOS
+        { $$ = ast_name($3.str); }
+    | KW_RECURSIVE_TOK KW_SUBROUTINE_TOK NAME '(' dummy_arg_list ')' EOS
+        { $$ = ast_name($3.str); }
+    | KW_PURE_TOK KW_SUBROUTINE_TOK NAME EOS
+        { $$ = ast_name($3.str); }
+    | KW_PURE_TOK KW_SUBROUTINE_TOK NAME '(' ')' EOS
+        { $$ = ast_name($3.str); }
+    | KW_PURE_TOK KW_SUBROUTINE_TOK NAME '(' dummy_arg_list ')' EOS
+        { $$ = ast_name($3.str); }
+    | KW_ELEMENTAL_TOK KW_SUBROUTINE_TOK NAME EOS
+        { $$ = ast_name($3.str); }
+    | KW_ELEMENTAL_TOK KW_SUBROUTINE_TOK NAME '(' ')' EOS
+        { $$ = ast_name($3.str); }
+    | KW_ELEMENTAL_TOK KW_SUBROUTINE_TOK NAME '(' dummy_arg_list ')' EOS
+        { $$ = ast_name($3.str); }
     ;
 
 end_subroutine_stmt
@@ -401,8 +433,12 @@ end_subroutine_stmt
 dummy_arg_list
     : name
         { $$ = ast_list_single(ast_name($1.str)); }
+    | '*'
+        { $$ = ast_list_single(ast_name("*")); }  /* Alternate return */
     | dummy_arg_list ',' name
         { ast_list_append($1, ast_name($3.str)); $$ = $1; }
+    | dummy_arg_list ',' '*'
+        { ast_list_append($1, ast_name("*")); $$ = $1; }  /* Alternate return */
     ;
 
 /* ========== FUNCTION ========== */
@@ -433,6 +469,32 @@ function_stmt
         { $$ = ast_name($3.str); }
     | type_spec KW_FUNCTION_TOK NAME '(' dummy_arg_list ')' KW_RESULT_TOK '(' NAME ')' EOS
         { $$ = ast_name($3.str); }
+    /* Function with prefix (RECURSIVE/PURE/ELEMENTAL) */
+    | function_prefix KW_FUNCTION_TOK NAME '(' ')' EOS
+        { $$ = ast_name($3.str); }
+    | function_prefix KW_FUNCTION_TOK NAME '(' dummy_arg_list ')' EOS
+        { $$ = ast_name($3.str); }
+    | function_prefix KW_FUNCTION_TOK NAME '(' ')' KW_RESULT_TOK '(' NAME ')' EOS
+        { $$ = ast_name($3.str); }
+    | function_prefix KW_FUNCTION_TOK NAME '(' dummy_arg_list ')' KW_RESULT_TOK '(' NAME ')' EOS
+        { $$ = ast_name($3.str); }
+    | function_prefix type_spec KW_FUNCTION_TOK NAME '(' ')' EOS
+        { $$ = ast_name($4.str); }
+    | function_prefix type_spec KW_FUNCTION_TOK NAME '(' dummy_arg_list ')' EOS
+        { $$ = ast_name($4.str); }
+    | function_prefix type_spec KW_FUNCTION_TOK NAME '(' ')' KW_RESULT_TOK '(' NAME ')' EOS
+        { $$ = ast_name($4.str); }
+    | function_prefix type_spec KW_FUNCTION_TOK NAME '(' dummy_arg_list ')' KW_RESULT_TOK '(' NAME ')' EOS
+        { $$ = ast_name($4.str); }
+    ;
+
+function_prefix
+    : KW_RECURSIVE_TOK
+        { $$ = ast_attr_spec(ATTR_RECURSIVE, NULL); }
+    | KW_PURE_TOK
+        { $$ = ast_attr_spec(ATTR_PURE, NULL); }
+    | KW_ELEMENTAL_TOK
+        { $$ = ast_attr_spec(ATTR_ELEMENTAL, NULL); }
     ;
 
 end_function_stmt
@@ -537,16 +599,42 @@ only
 
 interface_block
     : interface_stmt interface_body end_interface_stmt
-        { $$ = ast_interface_block(NULL, $2); }
+        { $$ = ast_interface_block($1, $2); }
     | interface_stmt end_interface_stmt
-        { $$ = ast_interface_block(NULL, NULL); }
+        { $$ = ast_interface_block($1, NULL); }
     ;
 
 interface_stmt
     : KW_INTERFACE_TOK EOS
         { $$ = NULL; }
     | KW_INTERFACE_TOK NAME EOS
-        { $$ = ast_name($2.str); }
+        { $$ = ast_generic_spec(GENERIC_NAME, $2.str); }
+    | KW_INTERFACE_TOK KW_OPERATOR_TOK '(' defined_operator ')' EOS
+        { $$ = $4; }
+    | KW_INTERFACE_TOK KW_ASSIGNMENT_TOK '(' '=' ')' EOS
+        { $$ = ast_generic_spec(GENERIC_ASSIGNMENT, NULL); }
+    ;
+
+/* Defined operators for INTERFACE OPERATOR */
+defined_operator
+    : '+' { $$ = ast_generic_spec(GENERIC_OPERATOR, "+"); }
+    | '-' { $$ = ast_generic_spec(GENERIC_OPERATOR, "-"); }
+    | '*' { $$ = ast_generic_spec(GENERIC_OPERATOR, "*"); }
+    | '/' { $$ = ast_generic_spec(GENERIC_OPERATOR, "/"); }
+    | STARSTAR { $$ = ast_generic_spec(GENERIC_OPERATOR, "**"); }
+    | SLASHSLASH { $$ = ast_generic_spec(GENERIC_OPERATOR, "//"); }
+    | OP_EQ { $$ = ast_generic_spec(GENERIC_OPERATOR, ".EQ."); }
+    | OP_NE { $$ = ast_generic_spec(GENERIC_OPERATOR, ".NE."); }
+    | OP_LT { $$ = ast_generic_spec(GENERIC_OPERATOR, ".LT."); }
+    | OP_LE { $$ = ast_generic_spec(GENERIC_OPERATOR, ".LE."); }
+    | OP_GT { $$ = ast_generic_spec(GENERIC_OPERATOR, ".GT."); }
+    | OP_GE { $$ = ast_generic_spec(GENERIC_OPERATOR, ".GE."); }
+    | OP_AND { $$ = ast_generic_spec(GENERIC_OPERATOR, ".AND."); }
+    | OP_OR { $$ = ast_generic_spec(GENERIC_OPERATOR, ".OR."); }
+    | OP_NOT { $$ = ast_generic_spec(GENERIC_OPERATOR, ".NOT."); }
+    | OP_EQV { $$ = ast_generic_spec(GENERIC_OPERATOR, ".EQV."); }
+    | OP_NEQV { $$ = ast_generic_spec(GENERIC_OPERATOR, ".NEQV."); }
+    | DEFINED_OP { $$ = ast_generic_spec(GENERIC_OPERATOR, yylval.sval); }
     ;
 
 interface_body
@@ -597,7 +685,7 @@ program_body
             ast_list_append($$.spec, $2);
             $$.exec = $1.exec;
         }
-    | program_body implicit_none_stmt
+    | program_body implicit_stmt
         {
             if ($1.spec == NULL) $$.spec = ast_list_new();
             else $$.spec = $1.spec;
@@ -787,6 +875,20 @@ program_body
             else $$.exec = $1.exec;
             ast_list_append($$.exec, $2);
         }
+    | program_body assign_stmt
+        {
+            $$.spec = $1.spec;
+            if ($1.exec == NULL) $$.exec = ast_list_new();
+            else $$.exec = $1.exec;
+            ast_list_append($$.exec, $2);
+        }
+    | program_body assigned_goto_stmt
+        {
+            $$.spec = $1.spec;
+            if ($1.exec == NULL) $$.exec = ast_list_new();
+            else $$.exec = $1.exec;
+            ast_list_append($$.exec, $2);
+        }
     | program_body pointer_assignment_stmt
         {
             $$.spec = $1.spec;
@@ -879,6 +981,13 @@ program_body
             ast_list_append($$.spec, $2);
             $$.exec = $1.exec;
         }
+    | program_body dimension_stmt
+        {
+            if ($1.spec == NULL) $$.spec = ast_list_new();
+            else $$.spec = $1.spec;
+            ast_list_append($$.spec, $2);
+            $$.exec = $1.exec;
+        }
     | program_body interface_block
         {
             if ($1.spec == NULL) $$.spec = ast_list_new();
@@ -899,6 +1008,27 @@ program_body
             if ($1.exec == NULL) $$.exec = ast_list_new();
             else $$.exec = $1.exec;
             ast_list_append($$.exec, $2);
+        }
+    | program_body labeled_do_stmt
+        {
+            $$.spec = $1.spec;
+            if ($1.exec == NULL) $$.exec = ast_list_new();
+            else $$.exec = $1.exec;
+            ast_list_append($$.exec, $2);
+        }
+    | program_body format_stmt
+        {
+            if ($1.spec == NULL) $$.spec = ast_list_new();
+            else $$.spec = $1.spec;
+            ast_list_append($$.spec, $2);
+            $$.exec = $1.exec;
+        }
+    | program_body include_stmt
+        {
+            if ($1.spec == NULL) $$.spec = ast_list_new();
+            else $$.spec = $1.spec;
+            ast_list_append($$.spec, $2);
+            $$.exec = $1.exec;
         }
     ;
 
@@ -941,7 +1071,7 @@ specification_part_list
 specification_stmt
     : type_declaration_stmt
         { $$ = $1; }
-    | implicit_none_stmt
+    | implicit_stmt
         { $$ = $1; }
     | parameter_stmt
         { $$ = $1; }
@@ -957,9 +1087,66 @@ specification_stmt
         { $$ = $1; }
     ;
 
-implicit_none_stmt
+implicit_stmt
     : KW_IMPLICIT_TOK KW_NONE_TOK EOS
         { $$ = ast_implicit_none(); }
+    | KW_IMPLICIT_TOK implicit_spec_list EOS
+        { $$ = ast_stmt_list($2); }
+    ;
+
+implicit_spec_list
+    : implicit_spec
+        { $$ = ast_list_single($1); }
+    | implicit_spec_list ',' implicit_spec
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+/* IMPLICIT uses bare type names without kind selectors to avoid ambiguity
+   with letter specs. The kind selector in IMPLICIT comes after the type name,
+   e.g., IMPLICIT INTEGER*4 (I-N) or IMPLICIT INTEGER (KIND=4) (I-N) */
+implicit_spec
+    : implicit_type_name '(' letter_spec_list ')'
+        { $$ = ast_implicit_stmt($1, $3); }
+    | implicit_type_name '*' INT_LIT '(' letter_spec_list ')'
+        { $$ = ast_implicit_stmt($1, $5); }
+    ;
+
+/* Type names for IMPLICIT - no kind selector in parentheses */
+implicit_type_name
+    : KW_INTEGER_TOK
+        { $$ = ast_intrinsic_type(TYPE_INTEGER, NULL, NULL); }
+    | KW_REAL_TOK
+        { $$ = ast_intrinsic_type(TYPE_REAL, NULL, NULL); }
+    | KW_DOUBLE_TOK KW_PRECISION_TOK
+        { $$ = ast_intrinsic_type(TYPE_DOUBLE, NULL, NULL); }
+    | KW_COMPLEX_TOK
+        { $$ = ast_intrinsic_type(TYPE_COMPLEX, NULL, NULL); }
+    | KW_CHARACTER_TOK
+        { $$ = ast_intrinsic_type(TYPE_CHARACTER, NULL, NULL); }
+    | KW_LOGICAL_TOK
+        { $$ = ast_intrinsic_type(TYPE_LOGICAL, NULL, NULL); }
+    | KW_TYPE_TOK '(' NAME ')'
+        { $$ = ast_derived_type_spec($3.str); }
+    ;
+
+letter_spec_list
+    : NAME
+        { $$ = ast_list_single(ast_name($1.str)); }
+    | NAME '-' NAME
+        {
+            AstList *list = ast_list_new();
+            ast_list_append(list, ast_name($1.str));
+            ast_list_append(list, ast_name($3.str));
+            $$ = list;
+        }
+    | letter_spec_list ',' NAME
+        { ast_list_append($1, ast_name($3.str)); $$ = $1; }
+    | letter_spec_list ',' NAME '-' NAME
+        {
+            ast_list_append($1, ast_name($3.str));
+            ast_list_append($1, ast_name($5.str));
+            $$ = $1;
+        }
     ;
 
 /* PARAMETER (name = value, ...) - old-style Fortran 77 syntax */
@@ -1138,10 +1325,16 @@ action_stmt
         { $$ = ast_continue_stmt(); }
     | KW_CYCLE_TOK EOS
         { $$ = ast_cycle_stmt(NULL); }
+    | KW_CYCLE_TOK NAME EOS
+        { $$ = ast_cycle_stmt($2.str); }
     | KW_EXIT_TOK EOS
         { $$ = ast_exit_stmt(NULL); }
+    | KW_EXIT_TOK NAME EOS
+        { $$ = ast_exit_stmt($2.str); }
     | KW_RETURN_TOK EOS
         { $$ = ast_return_stmt(NULL); }
+    | KW_RETURN_TOK expr EOS
+        { $$ = ast_return_stmt($2); }
     | KW_STOP_TOK EOS
         { $$ = ast_stop_stmt(NULL); }
     | KW_STOP_TOK expr EOS
@@ -1189,6 +1382,14 @@ if_construct
         { $$ = ast_if_construct(NULL, $1, $2, $3, NULL); }
     | if_then_stmt execution_part else_if_list else_stmt execution_part end_if_stmt
         { $$ = ast_if_construct(NULL, $1, $2, $3, $5); }
+    | NAME ':' if_then_stmt execution_part end_if_stmt
+        { $$ = ast_if_construct($1.str, $3, $4, NULL, NULL); }
+    | NAME ':' if_then_stmt execution_part else_stmt execution_part end_if_stmt
+        { $$ = ast_if_construct($1.str, $3, $4, NULL, $6); }
+    | NAME ':' if_then_stmt execution_part else_if_list end_if_stmt
+        { $$ = ast_if_construct($1.str, $3, $4, $5, NULL); }
+    | NAME ':' if_then_stmt execution_part else_if_list else_stmt execution_part end_if_stmt
+        { $$ = ast_if_construct($1.str, $3, $4, $5, $7); }
     ;
 
 if_then_stmt
@@ -1220,6 +1421,10 @@ end_if_stmt
         { $$ = NULL; }
     | KW_ENDIF_TOK EOS
         { $$ = NULL; }
+    | KW_END_TOK KW_IF_TOK NAME EOS
+        { $$ = NULL; }
+    | KW_ENDIF_TOK NAME EOS
+        { $$ = NULL; }
     ;
 
 /* ========== DO Construct ========== */
@@ -1227,6 +1432,8 @@ end_if_stmt
 do_construct
     : do_stmt execution_part end_do_stmt
         { $$ = ast_do_construct(NULL, $1, $2); }
+    | NAME ':' do_stmt execution_part end_do_stmt
+        { $$ = ast_do_construct($1.str, $3, $4); }
     ;
 
 do_stmt
@@ -1245,6 +1452,24 @@ end_do_stmt
         { $$ = NULL; }
     | KW_ENDDO_TOK EOS
         { $$ = NULL; }
+    | KW_END_TOK KW_DO_TOK NAME EOS
+        { $$ = NULL; }
+    | KW_ENDDO_TOK NAME EOS
+        { $$ = NULL; }
+    ;
+
+/* ========== Labeled DO Statement (F77 style) ========== */
+/* F77 labeled DO loops: DO label var = start, end [, step]
+   The terminal label identifies the last statement of the loop body. */
+labeled_do_stmt
+    : KW_DO_TOK INT_LIT NAME '=' expr ',' expr EOS
+        { $$ = ast_do_control($3.str, $5, $7, NULL); }
+    | KW_DO_TOK INT_LIT NAME '=' expr ',' expr ',' expr EOS
+        { $$ = ast_do_control($3.str, $5, $7, $9); }
+    | KW_DO_TOK INT_LIT ',' NAME '=' expr ',' expr EOS
+        { $$ = ast_do_control($4.str, $6, $8, NULL); }
+    | KW_DO_TOK INT_LIT ',' NAME '=' expr ',' expr ',' expr EOS
+        { $$ = ast_do_control($4.str, $6, $8, $10); }
     ;
 
 /* ========== Expressions ========== */
@@ -1426,6 +1651,8 @@ section_subscript
         { $$ = ast_section_subscript($1, NULL, NULL); }
     | ':'
         { $$ = ast_section_subscript(NULL, NULL, NULL); }
+    | '*'
+        { $$ = ast_name("*"); }  /* assumed-size array */
     ;
 
 actual_arg_list
@@ -1440,6 +1667,8 @@ actual_arg
         { $$ = ast_actual_arg(NULL, $1); }
     | NAME '=' expr
         { $$ = ast_actual_arg($1.str, $3); }
+    | '*' INT_LIT
+        { $$ = ast_actual_arg("*", ast_int($2)); }  /* Alternate return label */
     ;
 
 /* ========== I/O Statements ========== */
@@ -1548,6 +1777,8 @@ io_implied_do
 select_case_construct
     : select_case_stmt case_block_list end_select_stmt
         { $$ = ast_select_case(NULL, $1, $2); }
+    | NAME ':' select_case_stmt case_block_list end_select_stmt
+        { $$ = ast_select_case($1.str, $3, $4); }
     ;
 
 select_case_stmt
@@ -1591,6 +1822,10 @@ end_select_stmt
     : KW_END_TOK KW_SELECT_TOK EOS
         { $$ = NULL; }
     | KW_ENDSELECT_TOK EOS
+        { $$ = NULL; }
+    | KW_END_TOK KW_SELECT_TOK NAME EOS
+        { $$ = NULL; }
+    | KW_ENDSELECT_TOK NAME EOS
         { $$ = NULL; }
     ;
 
@@ -1737,6 +1972,28 @@ pause_stmt
         { $$ = ast_pause_stmt($2); }
     ;
 
+/* ASSIGN statement - assigns a label to an integer variable (legacy F77) */
+assign_stmt
+    : KW_ASSIGN_TOK INT_LIT KW_TO_TOK NAME EOS
+        { $$ = ast_assignment(ast_name($4.str), ast_int($2)); }
+    ;
+
+/* Assigned GOTO - jumps to label stored in variable (legacy F77) */
+assigned_goto_stmt
+    : KW_GOTO_TOK NAME EOS
+        { $$ = ast_goto_assigned($2.str, NULL); }
+    | KW_GO_TOK KW_TO_TOK NAME EOS
+        { $$ = ast_goto_assigned($3.str, NULL); }
+    | KW_GOTO_TOK NAME '(' label_list ')' EOS
+        { $$ = ast_goto_assigned($2.str, $4); }
+    | KW_GO_TOK KW_TO_TOK NAME '(' label_list ')' EOS
+        { $$ = ast_goto_assigned($3.str, $5); }
+    | KW_GOTO_TOK NAME ',' '(' label_list ')' EOS
+        { $$ = ast_goto_assigned($2.str, $5); }
+    | KW_GO_TOK KW_TO_TOK NAME ',' '(' label_list ')' EOS
+        { $$ = ast_goto_assigned($3.str, $6); }
+    ;
+
 /* Labeled statement (for GOTO targets) */
 labeled_stmt
     : INT_LIT simple_stmt
@@ -1758,6 +2015,10 @@ labeled_stmt
 derived_type_def
     : derived_type_stmt component_def_list end_type_stmt
         { $$ = ast_derived_type_def($1 ? ((AstNode*)$1)->data.name.id : NULL, $2); }
+    | derived_type_stmt KW_SEQUENCE_TOK EOS component_def_list end_type_stmt
+        { $$ = ast_derived_type_def($1 ? ((AstNode*)$1)->data.name.id : NULL, $4); }
+    | derived_type_stmt KW_PRIVATE_TOK EOS component_def_list end_type_stmt
+        { $$ = ast_derived_type_def($1 ? ((AstNode*)$1)->data.name.id : NULL, $4); }
     ;
 
 derived_type_stmt
@@ -1962,6 +2223,25 @@ intrinsic_stmt
         { $$ = ast_intrinsic_stmt($2); }
     ;
 
+dimension_stmt
+    : KW_DIMENSION_TOK dimension_decl_list EOS
+        { $$ = ast_type_decl(NULL, ast_list_single(ast_attr_spec(ATTR_DIMENSION, NULL)), $2); }
+    | KW_DIMENSION_TOK COLONCOLON dimension_decl_list EOS
+        { $$ = ast_type_decl(NULL, ast_list_single(ast_attr_spec(ATTR_DIMENSION, NULL)), $3); }
+    ;
+
+dimension_decl_list
+    : dimension_decl
+        { $$ = ast_list_single($1); }
+    | dimension_decl_list ',' dimension_decl
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+dimension_decl
+    : NAME '(' section_subscript_list ')'
+        { $$ = ast_entity_decl($1.str, ast_array_spec($3), NULL, NULL); }
+    ;
+
 access_stmt
     : KW_PUBLIC_TOK EOS
         { $$ = ast_access_stmt(true, NULL); }
@@ -2051,6 +2331,23 @@ entry_stmt
         { $$ = ast_entry_stmt($2.str, $4, NULL); }
     | KW_ENTRY_TOK NAME '(' dummy_arg_list ')' KW_RESULT_TOK '(' NAME ')' EOS
         { $$ = ast_entry_stmt($2.str, $4, $8.str); }
+    ;
+
+/* ========== FORMAT Statement ========== */
+/* Note: FORMAT edit descriptors (I5, F10.3, etc.) are not fully parsed.
+   This accepts empty format or string literal format specs. */
+
+format_stmt
+    : INT_LIT KW_FORMAT_TOK '(' ')' EOS
+        { $$ = ast_format_stmt($1, ""); }
+    | INT_LIT KW_FORMAT_TOK '(' CHAR_LIT ')' EOS
+        { $$ = ast_format_stmt($1, $4); }
+    ;
+
+/* ========== INCLUDE Statement ========== */
+include_stmt
+    : KW_INCLUDE_TOK CHAR_LIT EOS
+        { $$ = ast_include_stmt($2); }
     ;
 
 %%
