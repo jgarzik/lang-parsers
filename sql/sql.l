@@ -29,6 +29,7 @@ typedef struct {
 
 /* Sorted keyword table for binary search */
 static const Keyword keywords[] = {
+    {"ABS", KW_ABS},
     {"ABSOLUTE", KW_ABSOLUTE},
     {"ACTION", KW_ACTION},
     {"ADD", KW_ADD},
@@ -100,6 +101,8 @@ static const Keyword keywords[] = {
     {"CUME_DIST", KW_CUME_DIST},
     {"CURRENT", KW_CURRENT},
     {"CURRENT_DATE", KW_CURRENT_DATE},
+    {"CURRENT_PATH", KW_CURRENT_PATH},
+    {"CURRENT_ROLE", KW_CURRENT_ROLE},
     {"CURRENT_TIME", KW_CURRENT_TIME},
     {"CURRENT_TIMESTAMP", KW_CURRENT_TIMESTAMP},
     {"CURRENT_USER", KW_CURRENT_USER},

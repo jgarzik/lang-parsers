@@ -78,7 +78,8 @@ typedef enum {
 
 typedef enum {
     INTV_YEAR, INTV_MONTH, INTV_DAY,
-    INTV_HOUR, INTV_MINUTE, INTV_SECOND
+    INTV_HOUR, INTV_MINUTE, INTV_SECOND,
+    INTV_TIMEZONE_HOUR, INTV_TIMEZONE_MINUTE
 } IntervalField;
 
 /* ========== Referential Actions ========== */
@@ -174,6 +175,7 @@ typedef enum {
     AST_UPPER, AST_LOWER, AST_CHAR_LENGTH, AST_OCTET_LENGTH,
     AST_BIT_LENGTH, AST_CARDINALITY, AST_MOD_FUNC, AST_OVERLAY,
     AST_CONVERT, AST_TRANSLATE, AST_COLLATE,
+    AST_AT_TIME_ZONE, AST_AT_LOCAL,
 
     /* Subquery */
     AST_SUBQUERY, AST_SCALAR_SUBQUERY,
@@ -267,7 +269,7 @@ typedef enum {
     AST_ALTER_ACTION,
 
     /* Cursor statements */
-    AST_DECLARE_CURSOR, AST_OPEN_CURSOR, AST_FETCH, AST_CLOSE_CURSOR,
+    AST_DECLARE_CURSOR, AST_ALLOCATE_CURSOR, AST_OPEN_CURSOR, AST_FETCH, AST_CLOSE_CURSOR,
 
     /* GRANT/REVOKE */
     AST_GRANT, AST_REVOKE, AST_PRIVILEGE, AST_CREATE_ROLE, AST_DROP_ROLE,
@@ -424,6 +426,12 @@ struct AstNode {
 
         /* COLLATE: expr COLLATE collation_name */
         struct { AstNode *expr; char *collation_name; } collate_expr;
+
+        /* AT TIME ZONE: expr AT TIME ZONE time_zone */
+        struct { AstNode *expr; AstNode *time_zone; } at_time_zone;
+
+        /* AT LOCAL: expr AT LOCAL */
+        struct { AstNode *expr; } at_local;
 
         /* Subquery */
         struct { AstNode *query; } subquery;
@@ -664,6 +672,12 @@ struct AstNode {
             bool is_insensitive;
             bool with_hold;
         } declare_cursor;
+        struct {
+            char *name;
+            char *stmt_name;
+            bool is_scroll;
+            bool is_insensitive;
+        } allocate_cursor;
         struct { char *name; } open_cursor;
         struct {
             char *cursor_name;
@@ -1160,6 +1174,8 @@ AstNode *ast_overlay(AstNode *str, AstNode *placement, AstNode *start, AstNode *
 AstNode *ast_convert(AstNode *expr, const char *conversion_name);
 AstNode *ast_translate(AstNode *expr, const char *translation_name);
 AstNode *ast_collate(AstNode *expr, const char *collation_name);
+AstNode *ast_at_time_zone(AstNode *expr, AstNode *time_zone);
+AstNode *ast_at_local(AstNode *expr);
 
 /* ========== Subquery Constructors ========== */
 
@@ -1267,6 +1283,7 @@ AstNode *ast_diagnostics_item(const char *target_var, const char *item_name);
 
 /* Cursor */
 AstNode *ast_declare_cursor(const char *name, AstNode *query, bool is_scroll, bool is_insensitive, bool with_hold);
+AstNode *ast_allocate_cursor(const char *name, const char *stmt_name, bool is_scroll, bool is_insensitive);
 AstNode *ast_open_cursor(const char *name);
 AstNode *ast_fetch(const char *cursor_name, const char *orientation, AstNode *offset, AstList *targets);
 AstNode *ast_close_cursor(const char *name);

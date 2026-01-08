@@ -1995,4 +1995,171 @@ HOLD LOCATOR loc1;
 HOLD LOCATOR loc1, loc2;
 HOLD LOCATOR blob_loc, clob_loc, nclob_loc;
 
+-- ========================================
+-- ADDITIONAL SQL:1999 FUNCTIONS
+-- ========================================
+
+-- ABS function (absolute value)
+SELECT ABS(-5);
+SELECT ABS(amount) FROM transactions;
+SELECT ABS(-3.14);
+
+-- CURRENT_PATH and CURRENT_ROLE
+SELECT CURRENT_PATH;
+SELECT CURRENT_ROLE;
+
+-- GROUPING function (for ROLLUP/CUBE)
+SELECT a, b, SUM(c), GROUPING(a), GROUPING(b) FROM t GROUP BY ROLLUP(a, b);
+SELECT region, product, SUM(sales), GROUPING(region), GROUPING(product) FROM sales GROUP BY CUBE(region, product);
+
+-- ========================================
+-- START TRANSACTION (SQL:1999)
+-- ========================================
+
+START TRANSACTION;
+START TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+START TRANSACTION READ ONLY;
+START TRANSACTION READ WRITE;
+START TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY;
+
+-- ========================================
+-- COMPLETE REFERENTIAL ACTIONS (SQL:1999)
+-- ========================================
+
+-- All ON DELETE actions
+CREATE TABLE ref_actions_delete (
+    id INTEGER PRIMARY KEY,
+    parent_id INTEGER REFERENCES parent(id) ON DELETE CASCADE,
+    other_id INTEGER REFERENCES other(id) ON DELETE SET NULL,
+    another_id INTEGER REFERENCES another(id) ON DELETE SET DEFAULT,
+    third_id INTEGER REFERENCES third(id) ON DELETE NO ACTION,
+    fourth_id INTEGER REFERENCES fourth(id) ON DELETE RESTRICT
+);
+
+-- All ON UPDATE actions
+CREATE TABLE ref_actions_update (
+    id INTEGER PRIMARY KEY,
+    parent_id INTEGER REFERENCES parent(id) ON UPDATE CASCADE,
+    other_id INTEGER REFERENCES other(id) ON UPDATE SET NULL,
+    another_id INTEGER REFERENCES another(id) ON UPDATE SET DEFAULT,
+    third_id INTEGER REFERENCES third(id) ON UPDATE NO ACTION,
+    fourth_id INTEGER REFERENCES fourth(id) ON UPDATE RESTRICT
+);
+
+-- Combined referential actions
+CREATE TABLE ref_actions_combined (
+    id INTEGER PRIMARY KEY,
+    fk1 INTEGER REFERENCES t1(id) ON DELETE CASCADE ON UPDATE SET NULL,
+    fk2 INTEGER REFERENCES t2(id) ON DELETE SET DEFAULT ON UPDATE CASCADE
+);
+
+-- MATCH types in foreign key constraints
+CREATE TABLE fk_match_types (
+    id INTEGER,
+    a INTEGER,
+    b INTEGER,
+    FOREIGN KEY (a) REFERENCES t1(x) MATCH SIMPLE,
+    FOREIGN KEY (b) REFERENCES t2(y) MATCH PARTIAL,
+    FOREIGN KEY (a, b) REFERENCES t3(x, y) MATCH FULL
+);
+
+-- ========================================
+-- CURSOR FEATURES (SQL:1999)
+-- ========================================
+
+-- Cursor updatability
+DECLARE update_cur CURSOR FOR SELECT * FROM employees FOR UPDATE;
+DECLARE readonly_cur CURSOR FOR SELECT * FROM employees FOR READ ONLY;
+DECLARE update_cols_cur CURSOR FOR SELECT * FROM employees FOR UPDATE OF salary, bonus;
+
+-- Dynamic ALLOCATE CURSOR
+ALLOCATE my_cursor CURSOR FOR stmt1;
+ALLOCATE dyn_cur CURSOR FOR prepared_stmt;
+ALLOCATE scroll_dyn SCROLL CURSOR FOR stmt2;
+ALLOCATE insens_dyn INSENSITIVE CURSOR FOR stmt3;
+ALLOCATE full_dyn INSENSITIVE SCROLL CURSOR FOR stmt4;
+
+-- ========================================
+-- DATETIME FEATURES (SQL:1999)
+-- ========================================
+
+-- AT TIME ZONE / AT LOCAL
+SELECT ts AT TIME ZONE 'UTC';
+SELECT ts AT TIME ZONE 'America/New_York';
+SELECT ts AT TIME ZONE INTERVAL '05:00' HOUR TO MINUTE;
+SELECT ts AT LOCAL;
+SELECT CURRENT_TIMESTAMP AT TIME ZONE 'Europe/London';
+
+-- EXTRACT with timezone fields
+SELECT EXTRACT(TIMEZONE_HOUR FROM ts);
+SELECT EXTRACT(TIMEZONE_MINUTE FROM ts);
+SELECT EXTRACT(TIMEZONE_HOUR FROM CURRENT_TIMESTAMP);
+
+-- ========================================
+-- TABLE EXPRESSIONS (SQL:1999)
+-- ========================================
+
+-- Explicit TABLE reference
+TABLE employees;
+TABLE orders;
+SELECT * FROM (TABLE employees) AS e;
+
+-- Standalone VALUES as query
+VALUES (1, 'a'), (2, 'b'), (3, 'c');
+VALUES (1), (2), (3);
+
+-- ========================================
+-- SUBSTRING SIMILAR (Regex Substring)
+-- ========================================
+
+-- SUBSTRING with SIMILAR pattern (SQL:1999 regex)
+SELECT SUBSTRING(name SIMILAR '%#"_+"#%' ESCAPE '#');
+SELECT SUBSTRING(str SIMILAR pattern ESCAPE '\\');
+
+-- ========================================
+-- PROCEDURE DATA ACCESS (SQL:1999)
+-- ========================================
+
+-- MODIFIES SQL DATA
+CREATE PROCEDURE modify_data(IN x INTEGER)
+MODIFIES SQL DATA
+INSERT INTO t VALUES (x);
+
+-- READS SQL DATA (complement to existing)
+CREATE FUNCTION read_data(id INTEGER) RETURNS VARCHAR(100)
+READS SQL DATA
+SELECT name FROM users WHERE user_id = id;
+
+-- NO SQL
+CREATE PROCEDURE no_sql_proc()
+NO SQL
+RETURN 42;
+
+-- CONTAINS SQL (already present, but add another)
+CREATE FUNCTION contains_sql_fn() RETURNS INTEGER
+CONTAINS SQL
+RETURN 1;
+
+-- ========================================
+-- INTERVAL EXPRESSIONS (SQL:1999)
+-- ========================================
+
+-- Interval arithmetic
+SELECT DATE '2024-01-01' + INTERVAL '30' DAY;
+SELECT ts - INTERVAL '1' HOUR;
+SELECT INTERVAL '1' DAY + INTERVAL '12' HOUR;
+SELECT INTERVAL '2' YEAR - INTERVAL '6' MONTH;
+
+-- Interval multiplication/division
+SELECT INTERVAL '10' DAY * 2;
+SELECT INTERVAL '1' HOUR / 2;
+
+-- ========================================
+-- ARRAY CONCATENATION (SQL:1999)
+-- ========================================
+
+SELECT ARRAY[1, 2] || ARRAY[3, 4];
+SELECT arr1 || arr2 FROM arrays_table;
+SELECT ARRAY['a'] || ARRAY['b', 'c'];
+
 -- End of megatest

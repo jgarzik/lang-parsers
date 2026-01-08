@@ -44,6 +44,7 @@ AstNode *parsed_ast = NULL;
     IsolationLevel isolevel;
     TxAccessMode txmode;
     Deferrability deferrability;
+    MatchType matchtype;
     int ival_small;
     bool bval;
 }
@@ -58,7 +59,7 @@ AstNode *parsed_ast = NULL;
 %token NE LE GE CONCAT DOUBLE_COLON DOUBLE_PERIOD ARROW
 
 /* Keywords */
-%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_AFTER KW_ALL KW_ALLOCATE KW_ALTER KW_AND KW_ANY KW_ARE KW_ARRAY
+%token KW_ABS KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_AFTER KW_ALL KW_ALLOCATE KW_ALTER KW_AND KW_ANY KW_ARE KW_ARRAY
 %token KW_AS KW_ASC KW_ASENSITIVE KW_ASSERTION KW_ASSIGNMENT KW_ASYMMETRIC KW_AT KW_ATOMIC KW_ATTRIBUTE KW_AUTHORIZATION KW_AVG
 %token KW_BEFORE KW_BEGIN KW_BETWEEN KW_BIGINT KW_BINARY KW_BIT KW_BLOB
 %token KW_BIT_LENGTH KW_BOOLEAN KW_BOTH KW_BREADTH KW_BY
@@ -66,7 +67,7 @@ AstNode *parsed_ast = NULL;
 %token KW_CHARACTER KW_CHAR_LENGTH KW_CHECK KW_CLOB KW_CLOSE KW_COALESCE
 %token KW_COLLATE KW_COLLATION KW_COLUMN KW_COMMIT KW_COMMITTED KW_CONNECT KW_CONNECTION KW_CONSTRAINT KW_CONSTRAINTS KW_CONTAINS KW_CONTINUE
 %token KW_CONVERT KW_CORRESPONDING KW_COUNT KW_CREATE KW_CROSS KW_CUBE KW_CURRENT
-%token KW_CURRENT_DATE KW_CURRENT_TIME KW_CURRENT_TIMESTAMP KW_CURRENT_USER
+%token KW_CURRENT_DATE KW_CURRENT_PATH KW_CURRENT_ROLE KW_CURRENT_TIME KW_CURRENT_TIMESTAMP KW_CURRENT_USER
 %token KW_CUME_DIST KW_CURSOR KW_CYCLE KW_DATA
 %token KW_DATE KW_DAY KW_DEC KW_DECIMAL KW_DEALLOCATE KW_DECLARE KW_DEFAULT KW_DEFERRABLE
 %token KW_DEFERRED KW_DEFINER KW_DELETE KW_DENSE_RANK KW_DEPTH KW_DEREF KW_DESC KW_DESCRIBE KW_DESCRIPTOR KW_DETERMINISTIC KW_DIAGNOSTICS KW_DISCONNECT KW_DISTINCT KW_DO
@@ -177,7 +178,7 @@ AstNode *parsed_ast = NULL;
 %type <sval> param_mode handler_type
 %type <node> if_stmt while_stmt loop_stmt repeat_stmt leave_stmt iterate_stmt
 %type <node> declare_handler_stmt signal_stmt resignal_stmt elseif_clause condition_value
-%type <node> prepare_stmt execute_stmt deallocate_prepare_stmt describe_stmt
+%type <node> prepare_stmt execute_stmt deallocate_prepare_stmt allocate_cursor_stmt describe_stmt
 %type <node> allocate_descriptor_stmt deallocate_descriptor_stmt set_descriptor_stmt get_descriptor_stmt
 %type <node> descriptor_item
 %type <list> descriptor_item_list
@@ -206,6 +207,7 @@ AstNode *parsed_ast = NULL;
 %type <bval> opt_asc_desc opt_cascade
 %type <ival_small> nulls_option
 %type <deferrability> deferrability_clause
+%type <matchtype> match_type
 %type <list> row_field_list
 %type <node> row_field create_ordering_stmt drop_ordering_stmt
 
@@ -384,6 +386,8 @@ stmt
     | execute_stmt
         { $$ = $1; }
     | deallocate_prepare_stmt
+        { $$ = $1; }
+    | allocate_cursor_stmt
         { $$ = $1; }
     | describe_stmt
         { $$ = $1; }
@@ -1099,6 +1103,12 @@ bit_expr
     /* Array subscript: array[index] */
     | bit_expr '[' scalar_expr ']'
         { $$ = ast_array_subscript($1, $3); }
+    /* AT TIME ZONE: convert datetime to specified time zone */
+    | bit_expr KW_AT KW_TIME KW_ZONE scalar_expr
+        { $$ = ast_at_time_zone($1, $5); }
+    /* AT LOCAL: convert to session time zone */
+    | bit_expr KW_AT KW_LOCAL
+        { $$ = ast_at_local($1); }
     | simple_expr
         { $$ = $1; }
     ;
@@ -1353,6 +1363,9 @@ func_expr
         { $$ = ast_substring($3, $5, NULL); }
     | KW_SUBSTRING '(' scalar_expr KW_FROM scalar_expr KW_FOR scalar_expr ')'
         { $$ = ast_substring($3, $5, $7); }
+    /* SUBSTRING with SIMILAR: regex-based substring extraction */
+    | KW_SUBSTRING '(' bit_expr KW_SIMILAR bit_expr KW_ESCAPE bit_expr ')'
+        { AstList *args = ast_list_single($3); ast_list_append(args, $5); ast_list_append(args, $7); $$ = ast_func_call("SUBSTRING_SIMILAR", args); }
     | KW_TRIM '(' scalar_expr ')'
         { $$ = ast_trim(TRIM_BOTH, NULL, $3); }
     | KW_TRIM '(' KW_LEADING KW_FROM scalar_expr ')'
@@ -1418,6 +1431,14 @@ func_expr
         { $$ = ast_func_call("SYSTEM_USER", NULL); }
     | KW_USER
         { $$ = ast_func_call("USER", NULL); }
+    | KW_CURRENT_PATH
+        { $$ = ast_func_call("CURRENT_PATH", NULL); }
+    | KW_CURRENT_ROLE
+        { $$ = ast_func_call("CURRENT_ROLE", NULL); }
+    | KW_ABS '(' scalar_expr ')'
+        { $$ = ast_func_call("ABS", ast_list_single($3)); }
+    | KW_GROUPING '(' scalar_expr ')'
+        { $$ = ast_func_call("GROUPING", ast_list_single($3)); }
     /* TREAT expression - subtype treatment */
     | KW_TREAT '(' scalar_expr KW_AS qualified_name ')'
         { $$ = ast_treat($3, $5); }
@@ -1436,6 +1457,10 @@ datetime_field
         { $$ = INTV_MINUTE; }
     | KW_SECOND
         { $$ = INTV_SECOND; }
+    | KW_TIMEZONE_HOUR
+        { $$ = INTV_TIMEZONE_HOUR; }
+    | KW_TIMEZONE_MINUTE
+        { $$ = INTV_TIMEZONE_MINUTE; }
     ;
 
 aggregate_expr
@@ -1949,6 +1974,15 @@ deferrability_clause
         { $$ = DEFER_DEFERRABLE_DEFERRED; }
     ;
 
+match_type
+    : KW_MATCH KW_SIMPLE
+        { $$ = MATCH_SIMPLE; }
+    | KW_MATCH KW_PARTIAL
+        { $$ = MATCH_PARTIAL; }
+    | KW_MATCH KW_FULL
+        { $$ = MATCH_FULL; }
+    ;
+
 table_constraint
     : KW_PRIMARY KW_KEY '(' identifier_list ')' deferrability_clause
         { $$ = ast_primary_key($4, NULL, $6); }
@@ -1958,6 +1992,10 @@ table_constraint
         { $$ = ast_foreign_key($4, $7, NULL, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL, $8); }
     | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name '(' identifier_list ')' deferrability_clause
         { $$ = ast_foreign_key($4, $7, $9, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL, $11); }
+    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name '(' identifier_list ')' match_type deferrability_clause
+        { $$ = ast_foreign_key($4, $7, $9, $11, REF_NO_ACTION, REF_NO_ACTION, NULL, $12); }
+    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name match_type deferrability_clause
+        { $$ = ast_foreign_key($4, $7, NULL, $8, REF_NO_ACTION, REF_NO_ACTION, NULL, $9); }
     | KW_CHECK '(' scalar_expr ')' deferrability_clause
         { $$ = ast_check_constraint($3, NULL, $5); }
     | KW_CONSTRAINT identifier table_constraint
@@ -2442,6 +2480,14 @@ savepoint_stmt
         { $$ = ast_release_savepoint($3); free($3); }
     | KW_START KW_TRANSACTION
         { $$ = ast_start_transaction(); }
+    | KW_START KW_TRANSACTION isolation_level
+        { $$ = ast_set_transaction(false, true, $3, false, TX_READ_WRITE, NULL); }
+    | KW_START KW_TRANSACTION tx_access_mode
+        { $$ = ast_set_transaction(false, false, ISO_READ_COMMITTED, true, $3, NULL); }
+    | KW_START KW_TRANSACTION isolation_level ',' tx_access_mode
+        { $$ = ast_set_transaction(false, true, $3, true, $5, NULL); }
+    | KW_START KW_TRANSACTION tx_access_mode ',' isolation_level
+        { $$ = ast_set_transaction(false, true, $5, true, $3, NULL); }
     /* SET [LOCAL] TRANSACTION */
     | KW_SET KW_TRANSACTION isolation_level
         { $$ = ast_set_transaction(false, true, $3, false, TX_READ_WRITE, NULL); }
@@ -2650,6 +2696,13 @@ declare_cursor_stmt
         { $$ = ast_declare_cursor($2, $8, true, false, true); free($2); }
     | KW_DECLARE identifier KW_INSENSITIVE KW_CURSOR KW_WITH KW_HOLD KW_FOR query_expr
         { $$ = ast_declare_cursor($2, $8, false, true, true); free($2); }
+    /* Cursor with updatability clause */
+    | KW_DECLARE identifier KW_CURSOR KW_FOR query_expr KW_FOR KW_UPDATE
+        { $$ = ast_declare_cursor($2, $5, false, false, false); free($2); }
+    | KW_DECLARE identifier KW_CURSOR KW_FOR query_expr KW_FOR KW_READ KW_ONLY
+        { $$ = ast_declare_cursor($2, $5, false, false, false); free($2); }
+    | KW_DECLARE identifier KW_CURSOR KW_FOR query_expr KW_FOR KW_UPDATE KW_OF identifier_list
+        { $$ = ast_declare_cursor($2, $5, false, false, false); free($2); }
     | KW_DECLARE identifier KW_INSENSITIVE KW_SCROLL KW_CURSOR KW_WITH KW_HOLD KW_FOR query_expr
         { $$ = ast_declare_cursor($2, $9, true, true, true); free($2); }
     ;
@@ -3115,6 +3168,18 @@ execute_stmt
 deallocate_prepare_stmt
     : KW_DEALLOCATE KW_PREPARE identifier
         { $$ = ast_deallocate_prepare($3); free($3); }
+    ;
+
+/* ALLOCATE CURSOR: allocate a dynamic cursor for a prepared statement */
+allocate_cursor_stmt
+    : KW_ALLOCATE identifier KW_CURSOR KW_FOR identifier
+        { $$ = ast_allocate_cursor($2, $5, false, false); free($2); free($5); }
+    | KW_ALLOCATE identifier KW_SCROLL KW_CURSOR KW_FOR identifier
+        { $$ = ast_allocate_cursor($2, $6, true, false); free($2); free($6); }
+    | KW_ALLOCATE identifier KW_INSENSITIVE KW_CURSOR KW_FOR identifier
+        { $$ = ast_allocate_cursor($2, $6, false, true); free($2); free($6); }
+    | KW_ALLOCATE identifier KW_INSENSITIVE KW_SCROLL KW_CURSOR KW_FOR identifier
+        { $$ = ast_allocate_cursor($2, $7, true, true); free($2); free($7); }
     ;
 
 /* DESCRIBE: DESCRIBE [INPUT|OUTPUT] stmt_name USING [SQL] DESCRIPTOR descriptor */

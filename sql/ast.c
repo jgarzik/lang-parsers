@@ -539,6 +539,19 @@ AstNode *ast_collate(AstNode *expr, const char *collation_name) {
     return n;
 }
 
+AstNode *ast_at_time_zone(AstNode *expr, AstNode *time_zone) {
+    AstNode *n = alloc_node(AST_AT_TIME_ZONE);
+    n->data.at_time_zone.expr = expr;
+    n->data.at_time_zone.time_zone = time_zone;
+    return n;
+}
+
+AstNode *ast_at_local(AstNode *expr) {
+    AstNode *n = alloc_node(AST_AT_LOCAL);
+    n->data.at_local.expr = expr;
+    return n;
+}
+
 /* ========== Subquery Constructors ========== */
 
 AstNode *ast_subquery(AstNode *query) {
@@ -1165,6 +1178,15 @@ AstNode *ast_declare_cursor(const char *name, AstNode *query, bool is_scroll, bo
     n->data.declare_cursor.is_scroll = is_scroll;
     n->data.declare_cursor.is_insensitive = is_insensitive;
     n->data.declare_cursor.with_hold = with_hold;
+    return n;
+}
+
+AstNode *ast_allocate_cursor(const char *name, const char *stmt_name, bool is_scroll, bool is_insensitive) {
+    AstNode *n = alloc_node(AST_ALLOCATE_CURSOR);
+    n->data.allocate_cursor.name = strdup(name);
+    n->data.allocate_cursor.stmt_name = strdup(stmt_name);
+    n->data.allocate_cursor.is_scroll = is_scroll;
+    n->data.allocate_cursor.is_insensitive = is_insensitive;
     return n;
 }
 
