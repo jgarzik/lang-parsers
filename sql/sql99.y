@@ -55,25 +55,25 @@ AstNode *parsed_ast = NULL;
 %token <sval> BIT_STRING_LITERAL HEX_STRING_LITERAL
 
 /* Multi-char operators */
-%token NE LE GE CONCAT DOUBLE_COLON DOUBLE_PERIOD
+%token NE LE GE CONCAT DOUBLE_COLON DOUBLE_PERIOD ARROW
 
 /* Keywords */
-%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_AFTER KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
+%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_AFTER KW_ALL KW_ALLOCATE KW_ALTER KW_AND KW_ANY KW_ARE KW_ARRAY
 %token KW_AS KW_ASC KW_ASENSITIVE KW_ASSERTION KW_ASSIGNMENT KW_ASYMMETRIC KW_AT KW_ATOMIC KW_ATTRIBUTE KW_AUTHORIZATION KW_AVG
 %token KW_BEFORE KW_BEGIN KW_BETWEEN KW_BIGINT KW_BINARY KW_BIT KW_BLOB
 %token KW_BIT_LENGTH KW_BOOLEAN KW_BOTH KW_BREADTH KW_BY
 %token KW_CALL KW_CARDINALITY KW_CASCADE KW_CASCADED KW_CASE KW_CAST KW_CATALOG KW_CHAIN KW_CHAR
 %token KW_CHARACTER KW_CHAR_LENGTH KW_CHECK KW_CLOB KW_CLOSE KW_COALESCE
-%token KW_COLLATE KW_COLUMN KW_COMMIT KW_COMMITTED KW_CONNECT KW_CONNECTION KW_CONSTRAINT KW_CONSTRAINTS KW_CONTAINS KW_CONTINUE
-%token KW_CORRESPONDING KW_COUNT KW_CREATE KW_CROSS KW_CUBE KW_CURRENT
+%token KW_COLLATE KW_COLLATION KW_COLUMN KW_COMMIT KW_COMMITTED KW_CONNECT KW_CONNECTION KW_CONSTRAINT KW_CONSTRAINTS KW_CONTAINS KW_CONTINUE
+%token KW_CONVERT KW_CORRESPONDING KW_COUNT KW_CREATE KW_CROSS KW_CUBE KW_CURRENT
 %token KW_CURRENT_DATE KW_CURRENT_TIME KW_CURRENT_TIMESTAMP KW_CURRENT_USER
 %token KW_CUME_DIST KW_CURSOR KW_CYCLE KW_DATA
-%token KW_DATE KW_DAY KW_DEC KW_DECIMAL KW_DECLARE KW_DEFAULT KW_DEFERRABLE
-%token KW_DEFERRED KW_DEFINER KW_DELETE KW_DENSE_RANK KW_DEPTH KW_DEREF KW_DESC KW_DETERMINISTIC KW_DIAGNOSTICS KW_DISCONNECT KW_DISTINCT KW_DO
+%token KW_DATE KW_DAY KW_DEC KW_DECIMAL KW_DEALLOCATE KW_DECLARE KW_DEFAULT KW_DEFERRABLE
+%token KW_DEFERRED KW_DEFINER KW_DELETE KW_DENSE_RANK KW_DEPTH KW_DEREF KW_DESC KW_DESCRIBE KW_DESCRIPTOR KW_DETERMINISTIC KW_DIAGNOSTICS KW_DISCONNECT KW_DISTINCT KW_DO
 %token KW_DOMAIN KW_DOUBLE KW_DROP
-%token KW_EACH KW_ELSE KW_ELSEIF KW_END KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXCEPTION KW_EXCLUDE KW_EXEC
+%token KW_EACH KW_ELSE KW_ELSEIF KW_END KW_EQUALS KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXCEPTION KW_EXCLUDE KW_EXEC
 %token KW_EXECUTE KW_EXIT KW_EXISTS KW_EXTERNAL KW_EXTRACT
-%token KW_FALSE KW_FETCH KW_FILTER KW_FINAL KW_FIRST KW_FIRST_VALUE KW_FLOAT KW_FOLLOWING KW_FOR KW_FOREIGN KW_FOUND KW_FROM
+%token KW_FALSE KW_FETCH KW_FILTER KW_FINAL KW_FIRST KW_FIRST_VALUE KW_FLOAT KW_FOLLOWING KW_FOR KW_FOREIGN KW_FOUND KW_FREE KW_FROM
 %token KW_FULL KW_FUNCTION
 %token KW_GET KW_GLOBAL KW_GRANT KW_GROUP KW_GROUPING KW_GROUPS
 %token KW_HANDLER KW_HAVING KW_HOLD KW_HOUR
@@ -83,24 +83,24 @@ AstNode *parsed_ast = NULL;
 %token KW_JOIN
 %token KW_KEY KW_LAG KW_LANGUAGE
 %token KW_LAST KW_LAST_VALUE KW_LATERAL KW_LEAD KW_LEADING KW_LEAVE KW_LEVEL KW_LEFT KW_LIKE KW_LOCAL KW_LOCALTIME
-%token KW_LOCALTIMESTAMP KW_LOOP KW_LOWER
-%token KW_MATCH KW_MAX KW_MAXVALUE KW_MIN KW_MINVALUE KW_MINUTE KW_MOD KW_MODIFIES KW_MODULE KW_MONTH
+%token KW_LOCALTIMESTAMP KW_LOCATOR KW_LOOP KW_LOWER
+%token KW_MAP KW_MATCH KW_MAX KW_MAXVALUE KW_MIN KW_MINVALUE KW_MINUTE KW_MOD KW_MODIFIES KW_MODULE KW_MONTH
 %token KW_NAMES KW_NATIONAL KW_NATURAL KW_NCHAR KW_NCLOB KW_NVARCHAR KW_NEW KW_NEXT KW_NO
 %token KW_NOCYCLE KW_NONE KW_NOT KW_NTH_VALUE KW_NTILE KW_NULL KW_NULLIF KW_NULLS KW_NUMERIC
 %token KW_OCTET_LENGTH KW_OF KW_OLD KW_ON KW_ONLY KW_OPEN KW_OPTION KW_OR
-%token KW_ORDER KW_OTHERS KW_OUT KW_OUTER KW_OVER KW_OVERLAY KW_OVERLAPS
-%token KW_PARTIAL KW_PARTITION KW_PATH KW_PERCENTILE_CONT KW_PERCENTILE_DISC KW_PERCENT_RANK KW_PLACING
-%token KW_POSITION KW_PRECEDING KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PRIVILEGES KW_PROCEDURE KW_PUBLIC
+%token KW_ORDER KW_ORDERING KW_ORDINALITY KW_OTHERS KW_OUT KW_OUTER KW_OUTPUT KW_OVER KW_OVERLAY KW_OVERLAPS
+%token KW_PAD KW_PARTIAL KW_PARTITION KW_PATH KW_PERCENTILE_CONT KW_PERCENTILE_DISC KW_PERCENT_RANK KW_PLACING
+%token KW_POSITION KW_PRECEDING KW_PRECISION KW_PREPARE KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PRIVILEGES KW_PROCEDURE KW_PUBLIC
 %token KW_RANGE KW_RANK KW_READ KW_READS KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
 %token KW_RELATIVE KW_RELEASE KW_RENAME KW_REPEAT KW_REPEATABLE KW_RESIGNAL KW_RESTART KW_RESTRICT KW_RESULT KW_RETURN
 %token KW_RETURNS KW_REVOKE KW_RIGHT KW_ROLE KW_ROLLBACK KW_ROLLUP
 %token KW_ROUTINE KW_ROW KW_ROWS KW_ROW_NUMBER
-%token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SECURITY KW_SELECT KW_SENSITIVE
+%token KW_SAVEPOINT KW_SCHEMA KW_SCOPE KW_SCROLL KW_SEARCH KW_SECOND KW_SECURITY KW_SELECT KW_SENSITIVE
 %token KW_SERIALIZABLE KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIGNAL KW_SIMILAR KW_SIMPLE KW_SIZE KW_SMALLINT
-%token KW_SOME KW_SPECIFIC KW_SQL KW_SQLEXCEPTION KW_SQLSTATE KW_SQLWARNING KW_START KW_STATEMENT KW_SUBSTRING KW_SUM
+%token KW_SOME KW_SPACE KW_SPECIFIC KW_SQL KW_SQLEXCEPTION KW_SQLSTATE KW_SQLWARNING KW_START KW_STATE KW_STATEMENT KW_SUBSTRING KW_SUM
 %token KW_SYMMETRIC KW_SYSTEM_USER
 %token KW_TABLE KW_TEMPORARY KW_THEN KW_TIES KW_TIME KW_TIMESTAMP KW_TIMEZONE_HOUR
-%token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TREAT
+%token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TRANSLATION KW_TRANSLATE KW_TRANSFORM KW_TRANSFORMS KW_TREAT
 %token KW_TRIGGER KW_TRIM KW_TRUE KW_TYPE KW_UNBOUNDED KW_UNCOMMITTED
 %token KW_UNDER KW_UNDO KW_UNION KW_UNIQUE KW_UNKNOWN KW_UNNEST KW_UNTIL KW_UPDATE KW_UPPER
 %token KW_USAGE KW_USER KW_USING
@@ -143,6 +143,12 @@ AstNode *parsed_ast = NULL;
 %type <node> insert_stmt update_stmt delete_stmt set_clause
 %type <node> create_table_stmt create_view_stmt drop_stmt
 %type <node> alter_table_stmt alter_action create_schema_stmt create_domain_stmt alter_domain_stmt
+%type <node> create_charset_stmt drop_charset_stmt create_collation_stmt drop_collation_stmt
+%type <node> create_translation_stmt drop_translation_stmt alter_routine_stmt
+%type <node> create_transform_stmt drop_transform_stmt transform_group transform_element specific_routine_designator
+%type <node> create_module_stmt drop_module_stmt module_routine
+%type <node> free_locator_stmt hold_locator_stmt
+%type <list> transform_group_list transform_element_list module_contents module_routine_list locator_ref_list
 %type <node> create_type_stmt attribute_def alter_type_stmt create_cast_stmt
 %type <node> create_assertion_stmt get_diagnostics_stmt diagnostics_item
 %type <sval> diagnostics_item_name
@@ -171,6 +177,10 @@ AstNode *parsed_ast = NULL;
 %type <sval> param_mode handler_type
 %type <node> if_stmt while_stmt loop_stmt repeat_stmt leave_stmt iterate_stmt
 %type <node> declare_handler_stmt signal_stmt resignal_stmt elseif_clause condition_value
+%type <node> prepare_stmt execute_stmt deallocate_prepare_stmt describe_stmt
+%type <node> allocate_descriptor_stmt deallocate_descriptor_stmt set_descriptor_stmt get_descriptor_stmt
+%type <node> descriptor_item
+%type <list> descriptor_item_list
 %type <list> elseif_list_opt condition_list
 %type <node> window_function window_spec window_spec_details partition_clause frame_clause
 %type <node> frame_start frame_bound window_def filter_clause
@@ -196,6 +206,8 @@ AstNode *parsed_ast = NULL;
 %type <bval> opt_asc_desc opt_cascade
 %type <ival_small> nulls_option
 %type <deferrability> deferrability_clause
+%type <list> row_field_list
+%type <node> row_field create_ordering_stmt drop_ordering_stmt
 
 %start sql_script
 
@@ -240,6 +252,36 @@ stmt
     | create_domain_stmt
         { $$ = $1; }
     | alter_domain_stmt
+        { $$ = $1; }
+    | create_charset_stmt
+        { $$ = $1; }
+    | drop_charset_stmt
+        { $$ = $1; }
+    | create_collation_stmt
+        { $$ = $1; }
+    | drop_collation_stmt
+        { $$ = $1; }
+    | create_translation_stmt
+        { $$ = $1; }
+    | drop_translation_stmt
+        { $$ = $1; }
+    | create_transform_stmt
+        { $$ = $1; }
+    | drop_transform_stmt
+        { $$ = $1; }
+    | create_module_stmt
+        { $$ = $1; }
+    | drop_module_stmt
+        { $$ = $1; }
+    | free_locator_stmt
+        { $$ = $1; }
+    | hold_locator_stmt
+        { $$ = $1; }
+    | alter_routine_stmt
+        { $$ = $1; }
+    | create_ordering_stmt
+        { $$ = $1; }
+    | drop_ordering_stmt
         { $$ = $1; }
     | create_type_stmt
         { $$ = $1; }
@@ -334,6 +376,22 @@ stmt
     | for_stmt
         { $$ = $1; }
     | case_stmt
+        { $$ = $1; }
+    | prepare_stmt
+        { $$ = $1; }
+    | execute_stmt
+        { $$ = $1; }
+    | deallocate_prepare_stmt
+        { $$ = $1; }
+    | describe_stmt
+        { $$ = $1; }
+    | allocate_descriptor_stmt
+        { $$ = $1; }
+    | deallocate_descriptor_stmt
+        { $$ = $1; }
+    | set_descriptor_stmt
+        { $$ = $1; }
+    | get_descriptor_stmt
         { $$ = $1; }
     ;
 
@@ -679,6 +737,11 @@ table_primary
         { $$ = ast_table_ref(ast_lateral($3), $6, NULL, false); free($6); }
     | '(' joined_table ')'
         { $$ = $2; }
+    /* UNNEST: UNNEST(collection) [WITH ORDINALITY] [ [AS] alias [(col_list)] ] */
+    | KW_UNNEST '(' scalar_expr ')' opt_alias opt_column_list
+        { $$ = ast_table_ref(ast_unnest($3, false), $5, $6, false); if ($5) free($5); }
+    | KW_UNNEST '(' scalar_expr ')' KW_WITH KW_ORDINALITY opt_alias opt_column_list
+        { $$ = ast_table_ref(ast_unnest($3, true), $7, $8, false); if ($7) free($7); }
     ;
 
 joined_table
@@ -1023,6 +1086,12 @@ bit_expr
         { $$ = ast_unaryop(OP_UNARY_MINUS, $2); }
     | '+' bit_expr %prec UPLUS
         { $$ = ast_unaryop(OP_UNARY_PLUS, $2); }
+    /* COLLATE: apply collation to expression */
+    | bit_expr KW_COLLATE identifier
+        { $$ = ast_collate($1, $3); free($3); }
+    /* Array subscript: array[index] */
+    | bit_expr '[' scalar_expr ']'
+        { $$ = ast_array_subscript($1, $3); }
     | simple_expr
         { $$ = $1; }
     ;
@@ -1060,6 +1129,24 @@ simple_expr
         { $$ = ast_ident("VALUE"); }
     | KW_ROW '(' expr_list ')'
         { $$ = ast_row($3); }
+    /* Array constructor: ARRAY[elem1, elem2, ...] */
+    | KW_ARRAY '[' expr_list ']'
+        { $$ = ast_array_constructor($3); }
+    | KW_ARRAY '[' ']'
+        { $$ = ast_array_constructor(NULL); }
+    /* NEW expression: NEW type(args) */
+    | KW_NEW identifier '(' ')'
+        { $$ = ast_new_expr($2, NULL); free($2); }
+    | KW_NEW identifier '(' expr_list ')'
+        { $$ = ast_new_expr($2, $4); free($2); }
+    /* Method invocation: expr.method(args) */
+    | simple_expr '.' identifier '(' ')'
+        { $$ = ast_method_invocation($1, $3, NULL); free($3); }
+    | simple_expr '.' identifier '(' expr_list ')'
+        { $$ = ast_method_invocation($1, $3, $5); free($3); }
+    /* Dereference operator: expr -> attr */
+    | simple_expr ARROW identifier
+        { $$ = ast_dereference_op($1, $3); free($3); }
     ;
 
 /*
@@ -1117,6 +1204,19 @@ column_ref
             $$ = ast_column_ref(parts);
             free($1); free($3); free($5);
         }
+    /* Method invocation on identifier: obj.method() */
+    | identifier '.' identifier '(' ')'
+        {
+            AstNode *obj = ast_column_ref(ast_list_single(ast_ident($1)));
+            $$ = ast_method_invocation(obj, $3, NULL);
+            free($1); free($3);
+        }
+    | identifier '.' identifier '(' expr_list ')'
+        {
+            AstNode *obj = ast_column_ref(ast_list_single(ast_ident($1)));
+            $$ = ast_method_invocation(obj, $3, $5);
+            free($1); free($3);
+        }
     ;
 
 qualified_name
@@ -1167,6 +1267,22 @@ identifier
         { $$ = strdup("PUBLIC"); }
     | KW_LEVEL
         { $$ = strdup("LEVEL"); }
+    | KW_STATE
+        { $$ = strdup("STATE"); }
+    | KW_MAP
+        { $$ = strdup("MAP"); }
+    | KW_EQUALS
+        { $$ = strdup("EQUALS"); }
+    | KW_ORDERING
+        { $$ = strdup("ORDERING"); }
+    | KW_SCOPE
+        { $$ = strdup("SCOPE"); }
+    | KW_TYPE
+        { $$ = strdup("TYPE"); }
+    | KW_PRECISION
+        { $$ = strdup("PRECISION"); }
+    | KW_ADD
+        { $$ = strdup("ADD"); }
     ;
 
 identifier_list
@@ -1197,6 +1313,11 @@ func_expr
         { $$ = ast_func_call($1, NULL); free($1); }
     | identifier '(' expr_list ')'
         { $$ = ast_func_call($1, $3); free($1); }
+    /* Static method: Type::method() */
+    | identifier DOUBLE_COLON identifier '(' ')'
+        { $$ = ast_static_method($1, $3, NULL); free($1); free($3); }
+    | identifier DOUBLE_COLON identifier '(' expr_list ')'
+        { $$ = ast_static_method($1, $3, $5); free($1); free($3); }
     | KW_COALESCE '(' expr_list ')'
         { $$ = ast_coalesce($3); }
     | KW_NULLIF '(' scalar_expr ',' scalar_expr ')'
@@ -1243,6 +1364,15 @@ func_expr
         { $$ = ast_overlay($3, $5, $7, NULL); }
     | KW_OVERLAY '(' scalar_expr KW_PLACING scalar_expr KW_FROM scalar_expr KW_FOR scalar_expr ')'
         { $$ = ast_overlay($3, $5, $7, $9); }
+    /* CONVERT: character set conversion */
+    | KW_CONVERT '(' scalar_expr KW_USING identifier ')'
+        { $$ = ast_convert($3, $5); free($5); }
+    /* TRANSLATE: character translation */
+    | KW_TRANSLATE '(' scalar_expr KW_USING identifier ')'
+        { $$ = ast_translate($3, $5); free($5); }
+    /* DEREF: dereference reference value */
+    | KW_DEREF '(' scalar_expr ')'
+        { $$ = ast_deref($3); }
     | KW_CURRENT_DATE
         { $$ = ast_func_call("CURRENT_DATE", NULL); }
     | KW_CURRENT_TIME
@@ -1495,6 +1625,27 @@ data_type
         { $$ = ast_data_type(DT_BLOB, 0, 0, false, NULL); }
     | KW_BLOB '(' INTEGER_LITERAL ')'
         { $$ = ast_data_type(DT_BLOB, (int)$3, 0, false, NULL); }
+    /* ROW type: ROW(field1 type1, field2 type2, ...) */
+    | KW_ROW '(' row_field_list ')'
+        { $$ = ast_row_type($3); }
+    /* REF type: REF(type) [SCOPE table] */
+    | KW_REF '(' identifier ')'
+        { $$ = ast_ref_type($3, NULL); free($3); }
+    | KW_REF '(' identifier ')' KW_SCOPE identifier
+        { $$ = ast_ref_type($3, $6); free($3); free($6); }
+    ;
+
+/* Row field list for ROW type */
+row_field_list
+    : row_field
+        { $$ = ast_list_single($1); }
+    | row_field_list ',' row_field
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+row_field
+    : identifier data_type
+        { $$ = ast_column_def($1, $2, NULL); free($1); }
     ;
 
 /* cast_type: data_type or user-defined type (qualified_name) for CREATE CAST */
@@ -1862,6 +2013,230 @@ alter_domain_stmt
         { $$ = ast_alter_domain($3, "ADD CHECK", $7); free($3); }
     | KW_ALTER KW_DOMAIN identifier KW_DROP KW_CONSTRAINT identifier
         { $$ = ast_alter_domain($3, "DROP CONSTRAINT", ast_ident($6)); free($3); free($6); }
+    ;
+
+/* ========== Character Set, Collation, Translation (SQL:1999) ========== */
+
+create_charset_stmt
+    : KW_CREATE KW_CHARACTER KW_SET identifier KW_AS KW_GET identifier
+        { $$ = ast_create_charset($4, $7, NULL); free($4); free($7); }
+    | KW_CREATE KW_CHARACTER KW_SET identifier KW_AS KW_GET identifier KW_COLLATE identifier
+        { $$ = ast_create_charset($4, $7, $9); free($4); free($7); free($9); }
+    ;
+
+drop_charset_stmt
+    : KW_DROP KW_CHARACTER KW_SET identifier
+        { $$ = ast_drop_charset($4, false); free($4); }
+    | KW_DROP KW_CHARACTER KW_SET identifier KW_CASCADE
+        { $$ = ast_drop_charset($4, true); free($4); }
+    | KW_DROP KW_CHARACTER KW_SET identifier KW_RESTRICT
+        { $$ = ast_drop_charset($4, false); free($4); }
+    ;
+
+create_collation_stmt
+    : KW_CREATE KW_COLLATION identifier KW_FOR identifier KW_FROM identifier
+        { $$ = ast_create_collation($3, $5, $7, false); free($3); free($5); free($7); }
+    | KW_CREATE KW_COLLATION identifier KW_FOR identifier KW_FROM identifier KW_PAD KW_SPACE
+        { $$ = ast_create_collation($3, $5, $7, true); free($3); free($5); free($7); }
+    | KW_CREATE KW_COLLATION identifier KW_FOR identifier KW_FROM identifier KW_NO KW_PAD
+        { $$ = ast_create_collation($3, $5, $7, false); free($3); free($5); free($7); }
+    ;
+
+drop_collation_stmt
+    : KW_DROP KW_COLLATION identifier
+        { $$ = ast_drop_collation($3, false); free($3); }
+    | KW_DROP KW_COLLATION identifier KW_CASCADE
+        { $$ = ast_drop_collation($3, true); free($3); }
+    | KW_DROP KW_COLLATION identifier KW_RESTRICT
+        { $$ = ast_drop_collation($3, false); free($3); }
+    ;
+
+create_translation_stmt
+    : KW_CREATE KW_TRANSLATION identifier KW_FOR identifier KW_TO identifier KW_FROM identifier
+        { $$ = ast_create_translation($3, $5, $7, $9); free($3); free($5); free($7); free($9); }
+    ;
+
+drop_translation_stmt
+    : KW_DROP KW_TRANSLATION identifier
+        { $$ = ast_drop_translation($3, false); free($3); }
+    | KW_DROP KW_TRANSLATION identifier KW_CASCADE
+        { $$ = ast_drop_translation($3, true); free($3); }
+    | KW_DROP KW_TRANSLATION identifier KW_RESTRICT
+        { $$ = ast_drop_translation($3, false); free($3); }
+    ;
+
+/* ========== TRANSFORM (SQL:1999) ========== */
+
+create_transform_stmt
+    : KW_CREATE KW_TRANSFORM KW_FOR qualified_name transform_group_list
+        { $$ = ast_create_transform($4, $5); }
+    | KW_CREATE KW_TRANSFORMS KW_FOR qualified_name transform_group_list
+        { $$ = ast_create_transform($4, $5); }
+    ;
+
+transform_group_list
+    : transform_group
+        { $$ = ast_list_single($1); }
+    | transform_group_list transform_group
+        { ast_list_append($1, $2); $$ = $1; }
+    ;
+
+transform_group
+    : identifier '(' transform_element_list ')'
+        { $$ = ast_transform_group($1, $3); free($1); }
+    ;
+
+transform_element_list
+    : transform_element
+        { $$ = ast_list_single($1); }
+    | transform_element_list ',' transform_element
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+transform_element
+    : KW_TO KW_SQL KW_WITH specific_routine_designator
+        { $$ = ast_transform_element(true, $4); }
+    | KW_FROM KW_SQL KW_WITH specific_routine_designator
+        { $$ = ast_transform_element(false, $4); }
+    ;
+
+specific_routine_designator
+    : KW_SPECIFIC KW_ROUTINE qualified_name
+        { $$ = $3; }
+    | KW_SPECIFIC KW_FUNCTION qualified_name
+        { $$ = $3; }
+    | KW_SPECIFIC KW_PROCEDURE qualified_name
+        { $$ = $3; }
+    | qualified_name
+        { $$ = $1; }
+    ;
+
+drop_transform_stmt
+    : KW_DROP KW_TRANSFORM KW_ALL KW_FOR qualified_name
+        { $$ = ast_drop_transform(true, NULL, $5, false); }
+    | KW_DROP KW_TRANSFORMS KW_ALL KW_FOR qualified_name
+        { $$ = ast_drop_transform(true, NULL, $5, false); }
+    | KW_DROP KW_TRANSFORM KW_ALL KW_FOR qualified_name KW_CASCADE
+        { $$ = ast_drop_transform(true, NULL, $5, true); }
+    | KW_DROP KW_TRANSFORMS KW_ALL KW_FOR qualified_name KW_CASCADE
+        { $$ = ast_drop_transform(true, NULL, $5, true); }
+    | KW_DROP KW_TRANSFORM KW_ALL KW_FOR qualified_name KW_RESTRICT
+        { $$ = ast_drop_transform(true, NULL, $5, false); }
+    | KW_DROP KW_TRANSFORMS KW_ALL KW_FOR qualified_name KW_RESTRICT
+        { $$ = ast_drop_transform(true, NULL, $5, false); }
+    | KW_DROP KW_TRANSFORM identifier KW_FOR qualified_name
+        { $$ = ast_drop_transform(false, $3, $5, false); free($3); }
+    | KW_DROP KW_TRANSFORMS identifier KW_FOR qualified_name
+        { $$ = ast_drop_transform(false, $3, $5, false); free($3); }
+    | KW_DROP KW_TRANSFORM identifier KW_FOR qualified_name KW_CASCADE
+        { $$ = ast_drop_transform(false, $3, $5, true); free($3); }
+    | KW_DROP KW_TRANSFORMS identifier KW_FOR qualified_name KW_CASCADE
+        { $$ = ast_drop_transform(false, $3, $5, true); free($3); }
+    | KW_DROP KW_TRANSFORM identifier KW_FOR qualified_name KW_RESTRICT
+        { $$ = ast_drop_transform(false, $3, $5, false); free($3); }
+    | KW_DROP KW_TRANSFORMS identifier KW_FOR qualified_name KW_RESTRICT
+        { $$ = ast_drop_transform(false, $3, $5, false); free($3); }
+    ;
+
+/* ========== MODULE (SQL:1999) ========== */
+
+create_module_stmt
+    : KW_CREATE KW_MODULE qualified_name module_contents KW_END KW_MODULE
+        { $$ = ast_create_module($3->data.qualified_name.parts->items[0]->data.ident.name, NULL, NULL, NULL, $4); }
+    | KW_CREATE KW_MODULE qualified_name KW_NAMES KW_ARE identifier module_contents KW_END KW_MODULE
+        { $$ = ast_create_module($3->data.qualified_name.parts->items[0]->data.ident.name, $6, NULL, NULL, $7); free($6); }
+    | KW_CREATE KW_MODULE qualified_name KW_SCHEMA identifier module_contents KW_END KW_MODULE
+        { $$ = ast_create_module($3->data.qualified_name.parts->items[0]->data.ident.name, NULL, $5, NULL, $6); free($5); }
+    | KW_CREATE KW_MODULE qualified_name KW_NAMES KW_ARE identifier KW_SCHEMA identifier module_contents KW_END KW_MODULE
+        { $$ = ast_create_module($3->data.qualified_name.parts->items[0]->data.ident.name, $6, $8, NULL, $9); free($6); free($8); }
+    ;
+
+module_contents
+    : module_routine_list
+        { $$ = $1; }
+    | /* empty */
+        { $$ = NULL; }
+    ;
+
+module_routine_list
+    : module_routine
+        { $$ = ast_list_single($1); }
+    | module_routine_list module_routine
+        { ast_list_append($1, $2); $$ = $1; }
+    ;
+
+module_routine
+    : create_procedure_stmt ';'
+        { $$ = $1; }
+    | create_function_stmt ';'
+        { $$ = $1; }
+    ;
+
+drop_module_stmt
+    : KW_DROP KW_MODULE qualified_name
+        { $$ = ast_drop_module($3->data.qualified_name.parts->items[0]->data.ident.name, false); }
+    | KW_DROP KW_MODULE qualified_name KW_CASCADE
+        { $$ = ast_drop_module($3->data.qualified_name.parts->items[0]->data.ident.name, true); }
+    | KW_DROP KW_MODULE qualified_name KW_RESTRICT
+        { $$ = ast_drop_module($3->data.qualified_name.parts->items[0]->data.ident.name, false); }
+    ;
+
+/* ========== LOCATOR STATEMENTS (SQL:1999) ========== */
+
+free_locator_stmt
+    : KW_FREE KW_LOCATOR locator_ref_list
+        { $$ = ast_free_locator($3); }
+    ;
+
+hold_locator_stmt
+    : KW_HOLD KW_LOCATOR locator_ref_list
+        { $$ = ast_hold_locator($3); }
+    ;
+
+locator_ref_list
+    : identifier
+        { $$ = ast_list_single(ast_ident($1)); free($1); }
+    | locator_ref_list ',' identifier
+        { ast_list_append($1, ast_ident($3)); free($3); $$ = $1; }
+    ;
+
+/* ========== ALTER ROUTINE (SQL:1999) ========== */
+
+alter_routine_stmt
+    : KW_ALTER KW_ROUTINE identifier routine_characteristics
+        { $$ = ast_alter_routine($3, $4, false); free($3); }
+    | KW_ALTER KW_ROUTINE identifier routine_characteristics KW_RESTRICT
+        { $$ = ast_alter_routine($3, $4, true); free($3); }
+    | KW_ALTER KW_PROCEDURE identifier routine_characteristics
+        { $$ = ast_alter_routine($3, $4, false); free($3); }
+    | KW_ALTER KW_PROCEDURE identifier routine_characteristics KW_RESTRICT
+        { $$ = ast_alter_routine($3, $4, true); free($3); }
+    | KW_ALTER KW_FUNCTION identifier routine_characteristics
+        { $$ = ast_alter_routine($3, $4, false); free($3); }
+    | KW_ALTER KW_FUNCTION identifier routine_characteristics KW_RESTRICT
+        { $$ = ast_alter_routine($3, $4, true); free($3); }
+    ;
+
+/* ========== User-Defined Ordering (SQL:1999) ========== */
+
+create_ordering_stmt
+    : KW_CREATE KW_ORDERING KW_FOR identifier KW_ORDER KW_FULL KW_BY KW_RELATIVE KW_WITH identifier
+        { $$ = ast_create_ordering($4, "FULL", "RELATIVE", $10); free($4); free($10); }
+    | KW_CREATE KW_ORDERING KW_FOR identifier KW_ORDER KW_FULL KW_BY KW_MAP KW_WITH identifier
+        { $$ = ast_create_ordering($4, "FULL", "MAP", $10); free($4); free($10); }
+    | KW_CREATE KW_ORDERING KW_FOR identifier KW_ORDER KW_FULL KW_BY KW_STATE identifier
+        { $$ = ast_create_ordering($4, "FULL", "STATE", $9); free($4); free($9); }
+    | KW_CREATE KW_ORDERING KW_FOR identifier KW_EQUALS KW_ONLY KW_BY KW_STATE identifier
+        { $$ = ast_create_ordering($4, "EQUALS", "STATE", $9); free($4); free($9); }
+    ;
+
+drop_ordering_stmt
+    : KW_DROP KW_ORDERING KW_FOR identifier
+        { $$ = ast_drop_ordering($4, false); free($4); }
+    | KW_DROP KW_ORDERING KW_FOR identifier KW_CASCADE
+        { $$ = ast_drop_ordering($4, true); free($4); }
+    | KW_DROP KW_ORDERING KW_FOR identifier KW_RESTRICT
+        { $$ = ast_drop_ordering($4, false); free($4); }
     ;
 
 /* ========== User-Defined Types (SQL:1999) ========== */
@@ -2670,6 +3045,114 @@ resignal_stmt
         { $$ = ast_resignal_stmt(NULL, $3); free($3); }
     | KW_RESIGNAL identifier
         { $$ = ast_resignal_stmt($2, NULL); free($2); }
+    ;
+
+/* ========== Dynamic SQL Statements ========== */
+
+/* PREPARE: PREPARE stmt_name FROM sql_string */
+prepare_stmt
+    : KW_PREPARE identifier KW_FROM scalar_expr
+        { $$ = ast_prepare($2, $4); free($2); }
+    ;
+
+/* EXECUTE: EXECUTE stmt_name [INTO targets] [USING sources] */
+execute_stmt
+    : KW_EXECUTE identifier
+        { $$ = ast_execute($2, NULL, NULL); free($2); }
+    | KW_EXECUTE identifier KW_INTO identifier_list
+        { $$ = ast_execute($2, $4, NULL); free($2); }
+    | KW_EXECUTE identifier KW_USING identifier_list
+        { $$ = ast_execute($2, NULL, $4); free($2); }
+    | KW_EXECUTE identifier KW_INTO identifier_list KW_USING identifier_list
+        { $$ = ast_execute($2, $4, $6); free($2); }
+    | KW_EXECUTE KW_IMMEDIATE scalar_expr
+        { $$ = ast_execute_immediate($3, NULL, NULL); }
+    | KW_EXECUTE KW_IMMEDIATE scalar_expr KW_INTO identifier_list
+        { $$ = ast_execute_immediate($3, $5, NULL); }
+    | KW_EXECUTE KW_IMMEDIATE scalar_expr KW_USING identifier_list
+        { $$ = ast_execute_immediate($3, NULL, $5); }
+    | KW_EXECUTE KW_IMMEDIATE scalar_expr KW_INTO identifier_list KW_USING identifier_list
+        { $$ = ast_execute_immediate($3, $5, $7); }
+    ;
+
+/* DEALLOCATE PREPARE: DEALLOCATE PREPARE stmt_name */
+deallocate_prepare_stmt
+    : KW_DEALLOCATE KW_PREPARE identifier
+        { $$ = ast_deallocate_prepare($3); free($3); }
+    ;
+
+/* DESCRIBE: DESCRIBE [INPUT|OUTPUT] stmt_name USING [SQL] DESCRIPTOR descriptor */
+describe_stmt
+    : KW_DESCRIBE identifier KW_USING KW_DESCRIPTOR identifier
+        { $$ = ast_describe($2, $5, false); free($2); free($5); }
+    | KW_DESCRIBE identifier KW_USING KW_SQL KW_DESCRIPTOR identifier
+        { $$ = ast_describe($2, $6, false); free($2); free($6); }
+    | KW_DESCRIBE KW_OUTPUT identifier KW_USING KW_DESCRIPTOR identifier
+        { $$ = ast_describe($3, $6, false); free($3); free($6); }
+    | KW_DESCRIBE KW_OUTPUT identifier KW_USING KW_SQL KW_DESCRIPTOR identifier
+        { $$ = ast_describe($3, $7, false); free($3); free($7); }
+    | KW_DESCRIBE KW_INPUT identifier KW_USING KW_DESCRIPTOR identifier
+        { $$ = ast_describe($3, $6, true); free($3); free($6); }
+    | KW_DESCRIBE KW_INPUT identifier KW_USING KW_SQL KW_DESCRIPTOR identifier
+        { $$ = ast_describe($3, $7, true); free($3); free($7); }
+    ;
+
+/* ALLOCATE DESCRIPTOR: ALLOCATE [SQL] DESCRIPTOR name [WITH MAX count] */
+allocate_descriptor_stmt
+    : KW_ALLOCATE KW_DESCRIPTOR identifier
+        { $$ = ast_allocate_descriptor($3, NULL); free($3); }
+    | KW_ALLOCATE KW_SQL KW_DESCRIPTOR identifier
+        { $$ = ast_allocate_descriptor($4, NULL); free($4); }
+    | KW_ALLOCATE KW_DESCRIPTOR identifier KW_WITH KW_MAX scalar_expr
+        { $$ = ast_allocate_descriptor($3, $6); free($3); }
+    | KW_ALLOCATE KW_SQL KW_DESCRIPTOR identifier KW_WITH KW_MAX scalar_expr
+        { $$ = ast_allocate_descriptor($4, $7); free($4); }
+    ;
+
+/* DEALLOCATE DESCRIPTOR: DEALLOCATE [SQL] DESCRIPTOR name */
+deallocate_descriptor_stmt
+    : KW_DEALLOCATE KW_DESCRIPTOR identifier
+        { $$ = ast_deallocate_descriptor($3); free($3); }
+    | KW_DEALLOCATE KW_SQL KW_DESCRIPTOR identifier
+        { $$ = ast_deallocate_descriptor($4); free($4); }
+    ;
+
+/* SET DESCRIPTOR: SET [SQL] DESCRIPTOR name COUNT = value
+                   SET [SQL] DESCRIPTOR name VALUE item_number assignments */
+set_descriptor_stmt
+    : KW_SET KW_DESCRIPTOR identifier KW_COUNT '=' scalar_expr
+        { $$ = ast_set_descriptor($3, NULL, ast_list_single(ast_set_clause(ast_ident("COUNT"), $6))); free($3); }
+    | KW_SET KW_SQL KW_DESCRIPTOR identifier KW_COUNT '=' scalar_expr
+        { $$ = ast_set_descriptor($4, NULL, ast_list_single(ast_set_clause(ast_ident("COUNT"), $7))); free($4); }
+    | KW_SET KW_DESCRIPTOR identifier KW_VALUE scalar_expr descriptor_item_list
+        { $$ = ast_set_descriptor($3, $5, $6); free($3); }
+    | KW_SET KW_SQL KW_DESCRIPTOR identifier KW_VALUE scalar_expr descriptor_item_list
+        { $$ = ast_set_descriptor($4, $6, $7); free($4); }
+    ;
+
+/* GET DESCRIPTOR: GET [SQL] DESCRIPTOR name target = COUNT
+                   GET [SQL] DESCRIPTOR name VALUE item_number assignments */
+get_descriptor_stmt
+    : KW_GET KW_DESCRIPTOR identifier identifier '=' KW_COUNT
+        { $$ = ast_get_descriptor($3, NULL, ast_list_single(ast_set_clause(ast_ident($4), ast_ident("COUNT")))); free($3); free($4); }
+    | KW_GET KW_SQL KW_DESCRIPTOR identifier identifier '=' KW_COUNT
+        { $$ = ast_get_descriptor($4, NULL, ast_list_single(ast_set_clause(ast_ident($5), ast_ident("COUNT")))); free($4); free($5); }
+    | KW_GET KW_DESCRIPTOR identifier KW_VALUE scalar_expr descriptor_item_list
+        { $$ = ast_get_descriptor($3, $5, $6); free($3); }
+    | KW_GET KW_SQL KW_DESCRIPTOR identifier KW_VALUE scalar_expr descriptor_item_list
+        { $$ = ast_get_descriptor($4, $6, $7); free($4); }
+    ;
+
+descriptor_item_list
+    : descriptor_item
+        { $$ = ast_list_single($1); }
+    | descriptor_item_list ',' descriptor_item
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+descriptor_item
+    : identifier '=' identifier
+        { $$ = ast_set_clause(ast_ident($1), ast_ident($3)); free($1); free($3); }
     ;
 
 %%

@@ -1696,4 +1696,267 @@ DELETE FROM t1 WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.fk = t1.pk AND t2.expired
 -- DELETE with NOT EXISTS
 DELETE FROM orphans WHERE NOT EXISTS (SELECT 1 FROM parents WHERE parents.id = orphans.parent_id);
 
+-- ============================================================================
+-- CONVERT/TRANSLATE/COLLATE Functions (SQL:1999)
+-- ============================================================================
+
+-- CONVERT: character set conversion
+SELECT CONVERT(name USING utf8);
+SELECT CONVERT(description USING latin1);
+SELECT CONVERT(data USING unicode);
+
+-- TRANSLATE: character translation
+SELECT TRANSLATE(name USING greek_to_latin);
+SELECT TRANSLATE(content USING upper_to_lower);
+
+-- COLLATE: apply collation to expression
+SELECT name COLLATE utf8_bin FROM employees;
+SELECT * FROM products ORDER BY name COLLATE utf8_general_ci;
+SELECT name COLLATE latin1_swedish_ci AS sorted_name FROM customers;
+SELECT * FROM t WHERE name COLLATE utf8_bin = 'Test';
+SELECT a COLLATE c1, b COLLATE c2 FROM t ORDER BY a COLLATE c3;
+
+-- ============================================================================
+-- Character Set, Collation, and Translation DDL (SQL:1999)
+-- ============================================================================
+
+-- CREATE CHARACTER SET
+CREATE CHARACTER SET mycharset AS GET latin1;
+CREATE CHARACTER SET utf8mb4 AS GET unicode COLLATE unicode_ci;
+
+-- DROP CHARACTER SET
+DROP CHARACTER SET mycharset;
+DROP CHARACTER SET oldcharset CASCADE;
+DROP CHARACTER SET defunct_charset RESTRICT;
+
+-- CREATE COLLATION
+CREATE COLLATION mycoll FOR utf8 FROM unicode;
+CREATE COLLATION binary_coll FOR ascii FROM unicode PAD SPACE;
+CREATE COLLATION nopad_coll FOR utf8 FROM unicode NO PAD;
+
+-- DROP COLLATION
+DROP COLLATION mycoll;
+DROP COLLATION old_coll CASCADE;
+
+-- CREATE TRANSLATION
+CREATE TRANSLATION greek_to_latin FOR greek TO latin FROM unicode_trans;
+CREATE TRANSLATION upper_to_lower FOR ascii TO ascii FROM case_trans;
+
+-- DROP TRANSLATION
+DROP TRANSLATION mytrans;
+DROP TRANSLATION old_trans CASCADE;
+DROP TRANSLATION defunct_trans RESTRICT;
+
+-- ALTER ROUTINE
+ALTER ROUTINE myproc LANGUAGE SQL;
+ALTER PROCEDURE calculate_total DETERMINISTIC;
+ALTER FUNCTION get_value NO SQL RESTRICT;
+ALTER ROUTINE update_stats LANGUAGE SQL RESTRICT;
+
+-- ============================================================================
+-- Type System Features (SQL:1999)
+-- ============================================================================
+
+-- DEREF function
+SELECT DEREF(emp_ref);
+SELECT DEREF(manager_ref) FROM employees;
+
+-- ROW type in column definitions
+CREATE TABLE complex_data (
+    id INTEGER,
+    address ROW(street VARCHAR(100), city VARCHAR(50), zip VARCHAR(10)),
+    contact ROW(phone VARCHAR(20), email VARCHAR(100))
+);
+CREATE TABLE measurement (
+    reading_id INTEGER,
+    coords ROW(x NUMERIC(10,4), y NUMERIC(10,4), z NUMERIC(10,4))
+);
+
+-- REF type columns
+CREATE TABLE emp_refs (
+    id INTEGER,
+    manager_ref REF(employee)
+);
+CREATE TABLE dept_refs (
+    dept_id INTEGER,
+    head_ref REF(employee) SCOPE employees
+);
+
+-- CREATE ORDERING statements
+CREATE ORDERING FOR address_type ORDER FULL BY RELATIVE WITH address_compare;
+CREATE ORDERING FOR point_type ORDER FULL BY MAP WITH point_to_number;
+CREATE ORDERING FOR complex_type ORDER FULL BY STATE complex_state;
+CREATE ORDERING FOR pair_type EQUALS ONLY BY STATE pair_hash;
+
+-- DROP ORDERING statements
+DROP ORDERING FOR address_type;
+DROP ORDERING FOR old_type CASCADE;
+DROP ORDERING FOR deprecated_type RESTRICT;
+
+-- ============================================================================
+-- Array/Collection Features (SQL:1999)
+-- ============================================================================
+
+-- Array constructor
+SELECT ARRAY[1, 2, 3];
+SELECT ARRAY['a', 'b', 'c'];
+SELECT ARRAY[];
+SELECT ARRAY[10, 20, 30, 40, 50];
+
+-- Array subscript access
+SELECT arr[1];
+SELECT data[i];
+SELECT matrix[r][c];
+SELECT ARRAY[1,2,3][2];
+
+-- UNNEST: convert array to table rows
+SELECT * FROM UNNEST(arr);
+SELECT * FROM UNNEST(arr) AS t;
+SELECT * FROM UNNEST(ARRAY[1, 2, 3]) AS nums;
+SELECT * FROM UNNEST(arr) AS u(val);
+SELECT * FROM UNNEST(ARRAY[1, 2, 3]) AS nums(n);
+
+-- UNNEST WITH ORDINALITY: includes ordinal position column
+SELECT * FROM UNNEST(arr) WITH ORDINALITY;
+SELECT * FROM UNNEST(arr) WITH ORDINALITY AS t;
+SELECT * FROM UNNEST(ARRAY['a','b','c']) WITH ORDINALITY AS t;
+SELECT * FROM UNNEST(arr) WITH ORDINALITY AS t(val, ord);
+SELECT * FROM UNNEST(ARRAY['a','b','c']) WITH ORDINALITY AS t(letter, pos);
+
+-- =============================================================================
+-- DYNAMIC SQL (SQL:1999)
+-- =============================================================================
+
+-- PREPARE: prepare a statement for later execution
+PREPARE my_stmt FROM 'SELECT * FROM t';
+PREPARE insert_stmt FROM sql_text;
+
+-- EXECUTE: execute a prepared statement
+EXECUTE my_stmt;
+EXECUTE my_stmt INTO result1, result2;
+EXECUTE my_stmt USING param1, param2;
+EXECUTE my_stmt INTO result1 USING param1;
+
+-- EXECUTE IMMEDIATE: prepare and execute in one step
+EXECUTE IMMEDIATE 'SELECT 1';
+EXECUTE IMMEDIATE sql_text INTO result1;
+EXECUTE IMMEDIATE sql_text USING param1;
+EXECUTE IMMEDIATE sql_text INTO result1 USING param1;
+
+-- DEALLOCATE PREPARE: release a prepared statement
+DEALLOCATE PREPARE my_stmt;
+
+-- DESCRIBE: get information about a prepared statement
+DESCRIBE stmt1 USING DESCRIPTOR desc1;
+DESCRIBE stmt1 USING SQL DESCRIPTOR desc1;
+DESCRIBE OUTPUT stmt1 USING DESCRIPTOR desc1;
+DESCRIBE INPUT stmt1 USING DESCRIPTOR desc1;
+DESCRIBE INPUT stmt1 USING SQL DESCRIPTOR desc1;
+
+-- ALLOCATE DESCRIPTOR: create a descriptor area
+ALLOCATE DESCRIPTOR desc1;
+ALLOCATE SQL DESCRIPTOR desc1;
+ALLOCATE DESCRIPTOR desc1 WITH MAX 100;
+ALLOCATE SQL DESCRIPTOR desc1 WITH MAX 50;
+
+-- DEALLOCATE DESCRIPTOR: release a descriptor area
+DEALLOCATE DESCRIPTOR desc1;
+DEALLOCATE SQL DESCRIPTOR desc1;
+
+-- SET DESCRIPTOR: set descriptor values
+SET DESCRIPTOR desc1 COUNT = 10;
+SET SQL DESCRIPTOR desc1 COUNT = 5;
+SET DESCRIPTOR desc1 VALUE 1 TYPE = int_type;
+SET DESCRIPTOR desc1 VALUE 1 foo = bar, baz = qux;
+SET SQL DESCRIPTOR desc1 VALUE 2 a = b;
+
+-- GET DESCRIPTOR: retrieve descriptor values
+GET DESCRIPTOR desc1 cnt = COUNT;
+GET SQL DESCRIPTOR desc1 cnt = COUNT;
+GET DESCRIPTOR desc1 VALUE 1 typ = dtype;
+GET DESCRIPTOR desc1 VALUE 1 a = b, c = d;
+GET SQL DESCRIPTOR desc1 VALUE 2 val = output_val;
+
+-- ========================================
+-- OBJECT-RELATIONAL METHODS (SQL:1999)
+-- ========================================
+
+-- NEW expression: construct object instances
+SELECT NEW Person('John', 25) FROM dual;
+SELECT NEW EmptyType() FROM dual;
+SELECT NEW Address('123 Main St', 'Anytown', 'CA', '12345') FROM dual;
+
+-- Static methods: Type::method()
+SELECT MyType::getInstance() FROM dual;
+SELECT MyType::make(1, 2, 3) FROM dual;
+SELECT Person::fromString('John Doe') FROM dual;
+
+-- Method invocation: object.method()
+SELECT obj.getValue() FROM objects obj;
+SELECT obj.setValue(10) FROM objects obj;
+SELECT obj.add(1, 2) FROM objects obj;
+SELECT obj.compute(x, y, z) FROM objects obj;
+SELECT person.getName() FROM employees person;
+SELECT (SELECT x FROM t WHERE id = 1).getSize() FROM dual;
+
+-- Method chaining
+SELECT obj.getChild().getName() FROM objects obj;
+SELECT person.getAddress().getCity() FROM employees person;
+SELECT item.getParent().getParent().getId() FROM items item;
+
+-- Dereference operator (-> for REF types)
+SELECT ref_col -> name FROM objects_with_refs;
+SELECT p -> address -> city FROM people_refs p;
+SELECT employee_ref -> department -> manager -> name FROM org_chart;
+
+-- Combined method and dereference
+SELECT obj.getRef() -> attr FROM objects obj;
+SELECT (ref_col -> child).getInfo() FROM tree_refs;
+
+-- ========================================
+-- TRANSFORM (SQL:1999)
+-- ========================================
+
+-- CREATE TRANSFORM: define type transformations
+CREATE TRANSFORM FOR MyType grp1 (TO SQL WITH to_my_type, FROM SQL WITH from_my_type);
+CREATE TRANSFORMS FOR MyType java_grp (TO SQL WITH java_to_type);
+CREATE TRANSFORM FOR schema1.MyType c_grp (FROM SQL WITH c_from_type);
+CREATE TRANSFORM FOR MyType grp1 (TO SQL WITH SPECIFIC FUNCTION schema1.to_func) grp2 (FROM SQL WITH from_func);
+
+-- DROP TRANSFORM: remove type transformations
+DROP TRANSFORM ALL FOR MyType;
+DROP TRANSFORMS ALL FOR schema1.MyType CASCADE;
+DROP TRANSFORM grp1 FOR MyType;
+DROP TRANSFORM grp1 FOR MyType RESTRICT;
+DROP TRANSFORMS java_grp FOR MyType CASCADE;
+
+-- ========================================
+-- MODULE (SQL:1999)
+-- ========================================
+
+-- CREATE MODULE: define server-side module
+CREATE MODULE mymod END MODULE;
+CREATE MODULE mymod NAMES ARE utf8 END MODULE;
+CREATE MODULE mymod SCHEMA myschema END MODULE;
+CREATE MODULE mymod NAMES ARE latin1 SCHEMA myschema END MODULE;
+
+-- DROP MODULE: remove module
+DROP MODULE mymod;
+DROP MODULE mymod CASCADE;
+DROP MODULE schema1.mymod RESTRICT;
+
+-- ========================================
+-- LOCATOR STATEMENTS (SQL:1999)
+-- ========================================
+
+-- FREE LOCATOR: release locator references
+FREE LOCATOR loc1;
+FREE LOCATOR loc1, loc2;
+FREE LOCATOR blob_loc, clob_loc, nclob_loc;
+
+-- HOLD LOCATOR: keep locator references
+HOLD LOCATOR loc1;
+HOLD LOCATOR loc1, loc2;
+HOLD LOCATOR blob_loc, clob_loc, nclob_loc;
+
 -- End of megatest

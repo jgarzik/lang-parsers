@@ -276,6 +276,99 @@ AstNode *ast_treat(AstNode *expr, AstNode *target_type) {
     return n;
 }
 
+/* ========== Object-Relational Constructors ========== */
+
+AstNode *ast_method_invocation(AstNode *object, const char *method_name, AstList *args) {
+    AstNode *n = alloc_node(AST_METHOD_INVOCATION);
+    n->data.method_invocation.object = object;
+    n->data.method_invocation.method_name = method_name ? strdup(method_name) : NULL;
+    n->data.method_invocation.args = args;
+    return n;
+}
+
+AstNode *ast_static_method(const char *type_name, const char *method_name, AstList *args) {
+    AstNode *n = alloc_node(AST_STATIC_METHOD);
+    n->data.static_method.type_name = type_name ? strdup(type_name) : NULL;
+    n->data.static_method.method_name = method_name ? strdup(method_name) : NULL;
+    n->data.static_method.args = args;
+    return n;
+}
+
+AstNode *ast_new_expr(const char *constructor_name, AstList *args) {
+    AstNode *n = alloc_node(AST_NEW);
+    n->data.new_expr.constructor_name = constructor_name ? strdup(constructor_name) : NULL;
+    n->data.new_expr.args = args;
+    return n;
+}
+
+AstNode *ast_dereference_op(AstNode *expr, const char *attr_name) {
+    AstNode *n = alloc_node(AST_DEREFERENCE_OP);
+    n->data.dereference_op.expr = expr;
+    n->data.dereference_op.attr_name = attr_name ? strdup(attr_name) : NULL;
+    return n;
+}
+
+/* ========== Module/Transform Constructors ========== */
+
+AstNode *ast_create_module(const char *name, const char *charset, const char *schema, AstNode *path, AstList *contents) {
+    AstNode *n = alloc_node(AST_CREATE_MODULE);
+    n->data.create_module.module_name = name ? strdup(name) : NULL;
+    n->data.create_module.charset = charset ? strdup(charset) : NULL;
+    n->data.create_module.schema_name = schema ? strdup(schema) : NULL;
+    n->data.create_module.path_spec = path;
+    n->data.create_module.contents = contents;
+    return n;
+}
+
+AstNode *ast_drop_module(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_MODULE);
+    n->data.drop_module.module_name = name ? strdup(name) : NULL;
+    n->data.drop_module.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_create_transform(AstNode *type_name, AstList *transform_groups) {
+    AstNode *n = alloc_node(AST_CREATE_TRANSFORM);
+    n->data.create_transform.type_name = type_name;
+    n->data.create_transform.transform_groups = transform_groups;
+    return n;
+}
+
+AstNode *ast_drop_transform(bool drop_all, const char *group_name, AstNode *type_name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_TRANSFORM);
+    n->data.drop_transform.drop_all = drop_all;
+    n->data.drop_transform.group_name = group_name ? strdup(group_name) : NULL;
+    n->data.drop_transform.type_name = type_name;
+    n->data.drop_transform.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_transform_group(const char *group_name, AstList *elements) {
+    AstNode *n = alloc_node(AST_TRANSFORM_GROUP);
+    n->data.transform_group.group_name = group_name ? strdup(group_name) : NULL;
+    n->data.transform_group.elements = elements;
+    return n;
+}
+
+AstNode *ast_transform_element(bool to_sql, AstNode *routine) {
+    AstNode *n = alloc_node(AST_TRANSFORM_ELEMENT);
+    n->data.transform_element.to_sql = to_sql;
+    n->data.transform_element.routine = routine;
+    return n;
+}
+
+AstNode *ast_free_locator(AstList *locators) {
+    AstNode *n = alloc_node(AST_FREE_LOCATOR);
+    n->data.locator_stmt.locators = locators;
+    return n;
+}
+
+AstNode *ast_hold_locator(AstList *locators) {
+    AstNode *n = alloc_node(AST_HOLD_LOCATOR);
+    n->data.locator_stmt.locators = locators;
+    return n;
+}
+
 /* ========== CASE Constructors ========== */
 
 AstNode *ast_case_simple(AstNode *operand, AstList *when_clauses, AstNode *else_result) {
@@ -416,6 +509,27 @@ AstNode *ast_overlay(AstNode *str, AstNode *placement, AstNode *start, AstNode *
     n->data.overlay.placement = placement;
     n->data.overlay.start = start;
     n->data.overlay.length = length;
+    return n;
+}
+
+AstNode *ast_convert(AstNode *expr, const char *conversion_name) {
+    AstNode *n = alloc_node(AST_CONVERT);
+    n->data.convert_func.expr = expr;
+    n->data.convert_func.conversion_name = conversion_name ? strdup(conversion_name) : NULL;
+    return n;
+}
+
+AstNode *ast_translate(AstNode *expr, const char *translation_name) {
+    AstNode *n = alloc_node(AST_TRANSLATE);
+    n->data.translate_func.expr = expr;
+    n->data.translate_func.translation_name = translation_name ? strdup(translation_name) : NULL;
+    return n;
+}
+
+AstNode *ast_collate(AstNode *expr, const char *collation_name) {
+    AstNode *n = alloc_node(AST_COLLATE);
+    n->data.collate_expr.expr = expr;
+    n->data.collate_expr.collation_name = collation_name ? strdup(collation_name) : NULL;
     return n;
 }
 
@@ -879,6 +993,55 @@ AstNode *ast_drop_domain(const char *name, bool cascade) {
     return n;
 }
 
+/* ========== Character Set, Collation, Translation Constructors ========== */
+
+AstNode *ast_create_charset(const char *name, const char *source_charset, const char *collation) {
+    AstNode *n = alloc_node(AST_CREATE_CHARSET);
+    n->data.create_charset.name = name ? strdup(name) : NULL;
+    n->data.create_charset.source_charset = source_charset ? strdup(source_charset) : NULL;
+    n->data.create_charset.collation = collation ? strdup(collation) : NULL;
+    return n;
+}
+
+AstNode *ast_drop_charset(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_CHARSET);
+    n->data.drop_charset.name = name ? strdup(name) : NULL;
+    n->data.drop_charset.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_create_collation(const char *name, const char *for_charset, const char *from_collation, bool pad_space) {
+    AstNode *n = alloc_node(AST_CREATE_COLLATION);
+    n->data.create_collation.name = name ? strdup(name) : NULL;
+    n->data.create_collation.for_charset = for_charset ? strdup(for_charset) : NULL;
+    n->data.create_collation.from_collation = from_collation ? strdup(from_collation) : NULL;
+    n->data.create_collation.pad_space = pad_space;
+    return n;
+}
+
+AstNode *ast_drop_collation(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_COLLATION);
+    n->data.drop_collation.name = name ? strdup(name) : NULL;
+    n->data.drop_collation.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_create_translation(const char *name, const char *source_charset, const char *target_charset, const char *from_translation) {
+    AstNode *n = alloc_node(AST_CREATE_TRANSLATION);
+    n->data.create_translation.name = name ? strdup(name) : NULL;
+    n->data.create_translation.source_charset = source_charset ? strdup(source_charset) : NULL;
+    n->data.create_translation.target_charset = target_charset ? strdup(target_charset) : NULL;
+    n->data.create_translation.from_translation = from_translation ? strdup(from_translation) : NULL;
+    return n;
+}
+
+AstNode *ast_drop_translation(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_TRANSLATION);
+    n->data.drop_translation.name = name ? strdup(name) : NULL;
+    n->data.drop_translation.cascade = cascade;
+    return n;
+}
+
 /* ========== User-Defined Type Constructors ========== */
 
 AstNode *ast_create_type(AstNode *name, AstNode *under_type, AstList *attributes,
@@ -1111,6 +1274,69 @@ AstNode *ast_drop_function(const char *name, bool cascade) {
     AstNode *n = alloc_node(AST_DROP_FUNCTION);
     n->data.drop_function.name = strdup(name);
     n->data.drop_function.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_alter_routine(const char *name, AstList *characteristics, bool has_restrict) {
+    AstNode *n = alloc_node(AST_ALTER_ROUTINE);
+    n->data.alter_routine.name = name ? strdup(name) : NULL;
+    n->data.alter_routine.characteristics = characteristics;
+    n->data.alter_routine.has_restrict = has_restrict;
+    return n;
+}
+
+AstNode *ast_create_ordering(const char *type_name, const char *ordering_type, const char *order_by, const char *routine_name) {
+    AstNode *n = alloc_node(AST_CREATE_ORDERING);
+    n->data.create_ordering.type_name = type_name ? strdup(type_name) : NULL;
+    n->data.create_ordering.ordering_type = ordering_type ? strdup(ordering_type) : NULL;
+    n->data.create_ordering.order_by = order_by ? strdup(order_by) : NULL;
+    n->data.create_ordering.routine_name = routine_name ? strdup(routine_name) : NULL;
+    return n;
+}
+
+AstNode *ast_drop_ordering(const char *type_name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_ORDERING);
+    n->data.drop_ordering.type_name = type_name ? strdup(type_name) : NULL;
+    n->data.drop_ordering.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_row_type(AstList *fields) {
+    AstNode *n = alloc_node(AST_ROW_TYPE_DEF);
+    n->data.row_type.fields = fields;
+    return n;
+}
+
+AstNode *ast_ref_type(const char *ref_type, const char *scope_table) {
+    AstNode *n = alloc_node(AST_REF_TYPE);
+    n->data.ref_type.ref_type = ref_type ? strdup(ref_type) : NULL;
+    n->data.ref_type.scope_table = scope_table ? strdup(scope_table) : NULL;
+    return n;
+}
+
+AstNode *ast_deref(AstNode *expr) {
+    AstNode *n = alloc_node(AST_DEREF);
+    n->data.deref_func.expr = expr;
+    return n;
+}
+
+AstNode *ast_array_subscript(AstNode *array, AstNode *index) {
+    AstNode *n = alloc_node(AST_ARRAY_SUBSCRIPT);
+    n->data.array_subscript.array = array;
+    n->data.array_subscript.index = index;
+    return n;
+}
+
+AstNode *ast_array_constructor(AstList *elements) {
+    AstNode *n = alloc_node(AST_ARRAY_CONSTRUCTOR);
+    n->data.array_constructor.elements = elements;
+    return n;
+}
+
+AstNode *ast_unnest(AstNode *collection, bool with_ordinality) {
+    AstNode *n = alloc_node(AST_UNNEST);
+    n->data.unnest.collection = collection;
+    n->data.unnest.with_ordinality = with_ordinality;
     return n;
 }
 
@@ -1407,6 +1633,74 @@ AstNode *ast_case_stmt(bool is_simple, AstNode *operand, AstList *when_clauses, 
     return n;
 }
 
+/* ========== Dynamic SQL Constructors ========== */
+
+AstNode *ast_prepare(const char *stmt_name, AstNode *sql_expr) {
+    AstNode *n = alloc_node(AST_PREPARE);
+    n->data.prepare_stmt.stmt_name = stmt_name ? strdup(stmt_name) : NULL;
+    n->data.prepare_stmt.sql_expr = sql_expr;
+    return n;
+}
+
+AstNode *ast_execute(const char *stmt_name, AstList *into_targets, AstList *using_sources) {
+    AstNode *n = alloc_node(AST_EXECUTE);
+    n->data.execute_stmt.stmt_name = stmt_name ? strdup(stmt_name) : NULL;
+    n->data.execute_stmt.into_targets = into_targets;
+    n->data.execute_stmt.using_sources = using_sources;
+    return n;
+}
+
+AstNode *ast_execute_immediate(AstNode *sql_expr, AstList *into_targets, AstList *using_sources) {
+    AstNode *n = alloc_node(AST_EXECUTE_IMMEDIATE);
+    n->data.execute_immediate.sql_expr = sql_expr;
+    n->data.execute_immediate.into_targets = into_targets;
+    n->data.execute_immediate.using_sources = using_sources;
+    return n;
+}
+
+AstNode *ast_deallocate_prepare(const char *stmt_name) {
+    AstNode *n = alloc_node(AST_DEALLOCATE_PREPARE);
+    n->data.deallocate_prepare.stmt_name = stmt_name ? strdup(stmt_name) : NULL;
+    return n;
+}
+
+AstNode *ast_describe(const char *stmt_name, const char *descriptor_name, bool is_input) {
+    AstNode *n = alloc_node(AST_DESCRIBE);
+    n->data.describe_stmt.stmt_name = stmt_name ? strdup(stmt_name) : NULL;
+    n->data.describe_stmt.descriptor_name = descriptor_name ? strdup(descriptor_name) : NULL;
+    n->data.describe_stmt.is_input = is_input;
+    return n;
+}
+
+AstNode *ast_allocate_descriptor(const char *descriptor_name, AstNode *max_count) {
+    AstNode *n = alloc_node(AST_ALLOCATE_DESCRIPTOR);
+    n->data.allocate_descriptor.descriptor_name = descriptor_name ? strdup(descriptor_name) : NULL;
+    n->data.allocate_descriptor.max_count = max_count;
+    return n;
+}
+
+AstNode *ast_deallocate_descriptor(const char *descriptor_name) {
+    AstNode *n = alloc_node(AST_DEALLOCATE_DESCRIPTOR);
+    n->data.deallocate_descriptor.descriptor_name = descriptor_name ? strdup(descriptor_name) : NULL;
+    return n;
+}
+
+AstNode *ast_set_descriptor(const char *descriptor_name, AstNode *item_number, AstList *assignments) {
+    AstNode *n = alloc_node(AST_SET_DESCRIPTOR);
+    n->data.set_descriptor.descriptor_name = descriptor_name ? strdup(descriptor_name) : NULL;
+    n->data.set_descriptor.item_number = item_number;
+    n->data.set_descriptor.assignments = assignments;
+    return n;
+}
+
+AstNode *ast_get_descriptor(const char *descriptor_name, AstNode *item_number, AstList *assignments) {
+    AstNode *n = alloc_node(AST_GET_DESCRIPTOR);
+    n->data.get_descriptor.descriptor_name = descriptor_name ? strdup(descriptor_name) : NULL;
+    n->data.get_descriptor.item_number = item_number;
+    n->data.get_descriptor.assignments = assignments;
+    return n;
+}
+
 /* ========== Top-level Constructors ========== */
 
 AstNode *ast_script(AstList *stmts) {
@@ -1494,6 +1788,9 @@ const char *ast_kind_name(AstKind kind) {
     case AST_CARDINALITY: return "CARDINALITY";
     case AST_MOD_FUNC: return "MOD";
     case AST_OVERLAY: return "OVERLAY";
+    case AST_CONVERT: return "CONVERT";
+    case AST_TRANSLATE: return "TRANSLATE";
+    case AST_COLLATE: return "COLLATE";
     case AST_SUBQUERY: return "SUBQUERY";
     case AST_SCALAR_SUBQUERY: return "SCALAR_SUBQUERY";
     case AST_QUERY: return "QUERY";
@@ -1546,6 +1843,12 @@ const char *ast_kind_name(AstKind kind) {
     case AST_CREATE_DOMAIN: return "CREATE_DOMAIN";
     case AST_ALTER_DOMAIN: return "ALTER_DOMAIN";
     case AST_DROP_DOMAIN: return "DROP_DOMAIN";
+    case AST_CREATE_CHARSET: return "CREATE_CHARACTER_SET";
+    case AST_DROP_CHARSET: return "DROP_CHARACTER_SET";
+    case AST_CREATE_COLLATION: return "CREATE_COLLATION";
+    case AST_DROP_COLLATION: return "DROP_COLLATION";
+    case AST_CREATE_TRANSLATION: return "CREATE_TRANSLATION";
+    case AST_DROP_TRANSLATION: return "DROP_TRANSLATION";
     case AST_CREATE_TYPE: return "CREATE_TYPE";
     case AST_ATTRIBUTE_DEF: return "ATTRIBUTE_DEF";
     case AST_ALTER_TYPE: return "ALTER_TYPE";
@@ -1572,6 +1875,24 @@ const char *ast_kind_name(AstKind kind) {
     case AST_CREATE_FUNCTION: return "CREATE_FUNCTION";
     case AST_DROP_PROCEDURE: return "DROP_PROCEDURE";
     case AST_DROP_FUNCTION: return "DROP_FUNCTION";
+    case AST_ALTER_ROUTINE: return "ALTER_ROUTINE";
+    case AST_CREATE_ORDERING: return "CREATE_ORDERING";
+    case AST_DROP_ORDERING: return "DROP_ORDERING";
+    case AST_ROW_TYPE_DEF: return "ROW_TYPE";
+    case AST_REF_TYPE: return "REF_TYPE";
+    case AST_DEREF: return "DEREF";
+    case AST_ARRAY_SUBSCRIPT: return "ARRAY_SUBSCRIPT";
+    case AST_ARRAY_CONSTRUCTOR: return "ARRAY_CONSTRUCTOR";
+    case AST_UNNEST: return "UNNEST";
+    case AST_PREPARE: return "PREPARE";
+    case AST_EXECUTE: return "EXECUTE";
+    case AST_EXECUTE_IMMEDIATE: return "EXECUTE_IMMEDIATE";
+    case AST_DEALLOCATE_PREPARE: return "DEALLOCATE_PREPARE";
+    case AST_DESCRIBE: return "DESCRIBE";
+    case AST_ALLOCATE_DESCRIPTOR: return "ALLOCATE_DESCRIPTOR";
+    case AST_DEALLOCATE_DESCRIPTOR: return "DEALLOCATE_DESCRIPTOR";
+    case AST_SET_DESCRIPTOR: return "SET_DESCRIPTOR";
+    case AST_GET_DESCRIPTOR: return "GET_DESCRIPTOR";
     case AST_PARAM_DECL: return "PARAM_DECL";
     case AST_CALL: return "CALL";
     case AST_RETURN_STMT: return "RETURN";
@@ -1613,6 +1934,18 @@ const char *ast_kind_name(AstKind kind) {
     case AST_SCRIPT: return "SCRIPT";
     case AST_STMT_LIST: return "STMT_LIST";
     case AST_EMPTY_STMT: return "EMPTY_STMT";
+    case AST_METHOD_INVOCATION: return "METHOD_INVOCATION";
+    case AST_STATIC_METHOD: return "STATIC_METHOD";
+    case AST_NEW: return "NEW";
+    case AST_DEREFERENCE_OP: return "DEREFERENCE_OP";
+    case AST_CREATE_MODULE: return "CREATE_MODULE";
+    case AST_DROP_MODULE: return "DROP_MODULE";
+    case AST_CREATE_TRANSFORM: return "CREATE_TRANSFORM";
+    case AST_DROP_TRANSFORM: return "DROP_TRANSFORM";
+    case AST_TRANSFORM_GROUP: return "TRANSFORM_GROUP";
+    case AST_TRANSFORM_ELEMENT: return "TRANSFORM_ELEMENT";
+    case AST_FREE_LOCATOR: return "FREE_LOCATOR";
+    case AST_HOLD_LOCATOR: return "HOLD_LOCATOR";
     default: return "UNKNOWN";
     }
 }
@@ -1960,6 +2293,18 @@ void ast_print(AstNode *node, int indent) {
         ast_print(node->data.overlay.start, indent + 1);
         if (node->data.overlay.length) ast_print(node->data.overlay.length, indent + 1);
         break;
+    case AST_CONVERT:
+        printf(" (USING %s)\n", node->data.convert_func.conversion_name ? node->data.convert_func.conversion_name : "?");
+        ast_print(node->data.convert_func.expr, indent + 1);
+        break;
+    case AST_TRANSLATE:
+        printf(" (USING %s)\n", node->data.translate_func.translation_name ? node->data.translate_func.translation_name : "?");
+        ast_print(node->data.translate_func.expr, indent + 1);
+        break;
+    case AST_COLLATE:
+        printf(" (COLLATE %s)\n", node->data.collate_expr.collation_name ? node->data.collate_expr.collation_name : "?");
+        ast_print(node->data.collate_expr.expr, indent + 1);
+        break;
     case AST_SUBQUERY:
     case AST_SCALAR_SUBQUERY:
         printf("\n");
@@ -2258,6 +2603,36 @@ void ast_print(AstNode *node, int indent) {
         printf(": %s%s\n", node->data.drop_domain.name,
                node->data.drop_domain.cascade ? " CASCADE" : "");
         break;
+    case AST_CREATE_CHARSET:
+        printf(": %s AS GET %s%s%s\n", node->data.create_charset.name,
+               node->data.create_charset.source_charset,
+               node->data.create_charset.collation ? " COLLATE " : "",
+               node->data.create_charset.collation ? node->data.create_charset.collation : "");
+        break;
+    case AST_DROP_CHARSET:
+        printf(": %s%s\n", node->data.drop_charset.name,
+               node->data.drop_charset.cascade ? " CASCADE" : "");
+        break;
+    case AST_CREATE_COLLATION:
+        printf(": %s FOR %s FROM %s%s\n", node->data.create_collation.name,
+               node->data.create_collation.for_charset,
+               node->data.create_collation.from_collation,
+               node->data.create_collation.pad_space ? " PAD SPACE" : " NO PAD");
+        break;
+    case AST_DROP_COLLATION:
+        printf(": %s%s\n", node->data.drop_collation.name,
+               node->data.drop_collation.cascade ? " CASCADE" : "");
+        break;
+    case AST_CREATE_TRANSLATION:
+        printf(": %s FOR %s TO %s FROM %s\n", node->data.create_translation.name,
+               node->data.create_translation.source_charset,
+               node->data.create_translation.target_charset,
+               node->data.create_translation.from_translation);
+        break;
+    case AST_DROP_TRANSLATION:
+        printf(": %s%s\n", node->data.drop_translation.name,
+               node->data.drop_translation.cascade ? " CASCADE" : "");
+        break;
     case AST_CREATE_TYPE:
         printf("%s%s\n",
                node->data.create_type.is_instantiable ? "" : " NOT INSTANTIABLE",
@@ -2460,6 +2835,237 @@ void ast_print(AstNode *node, int indent) {
     case AST_DROP_FUNCTION:
         printf(": %s%s\n", node->data.drop_function.name,
                node->data.drop_function.cascade ? " CASCADE" : "");
+        break;
+    case AST_ALTER_ROUTINE:
+        printf(": %s%s\n", node->data.alter_routine.name,
+               node->data.alter_routine.has_restrict ? " RESTRICT" : "");
+        if (node->data.alter_routine.characteristics && node->data.alter_routine.characteristics->count > 0) {
+            print_indent(indent + 1); printf("characteristics:\n");
+            print_list(node->data.alter_routine.characteristics, indent + 2);
+        }
+        break;
+    case AST_CREATE_ORDERING:
+        printf(": FOR %s ORDER %s BY %s WITH %s\n",
+               node->data.create_ordering.type_name,
+               node->data.create_ordering.ordering_type,
+               node->data.create_ordering.order_by,
+               node->data.create_ordering.routine_name);
+        break;
+    case AST_DROP_ORDERING:
+        printf(": FOR %s%s\n", node->data.drop_ordering.type_name,
+               node->data.drop_ordering.cascade ? " CASCADE" : "");
+        break;
+    case AST_ROW_TYPE_DEF:
+        printf(":\n");
+        if (node->data.row_type.fields) {
+            print_list(node->data.row_type.fields, indent + 1);
+        }
+        break;
+    case AST_REF_TYPE:
+        printf(": REF(%s)%s\n", node->data.ref_type.ref_type,
+               node->data.ref_type.scope_table ? node->data.ref_type.scope_table : "");
+        break;
+    case AST_DEREF:
+        printf(":\n");
+        if (node->data.deref_func.expr) {
+            ast_print(node->data.deref_func.expr, indent + 1);
+        }
+        break;
+    case AST_ARRAY_SUBSCRIPT:
+        printf(":\n");
+        print_indent(indent + 1); printf("array:\n");
+        if (node->data.array_subscript.array) {
+            ast_print(node->data.array_subscript.array, indent + 2);
+        }
+        print_indent(indent + 1); printf("index:\n");
+        if (node->data.array_subscript.index) {
+            ast_print(node->data.array_subscript.index, indent + 2);
+        }
+        break;
+    case AST_ARRAY_CONSTRUCTOR:
+        printf(":\n");
+        if (node->data.array_constructor.elements) {
+            print_list(node->data.array_constructor.elements, indent + 1);
+        }
+        break;
+    case AST_UNNEST:
+        printf("%s:\n", node->data.unnest.with_ordinality ? " WITH ORDINALITY" : "");
+        if (node->data.unnest.collection) {
+            ast_print(node->data.unnest.collection, indent + 1);
+        }
+        break;
+    case AST_PREPARE:
+        printf(": %s\n", node->data.prepare_stmt.stmt_name ? node->data.prepare_stmt.stmt_name : "(anon)");
+        if (node->data.prepare_stmt.sql_expr) {
+            print_indent(indent + 1); printf("SQL:\n");
+            ast_print(node->data.prepare_stmt.sql_expr, indent + 2);
+        }
+        break;
+    case AST_EXECUTE:
+        printf(": %s\n", node->data.execute_stmt.stmt_name ? node->data.execute_stmt.stmt_name : "(anon)");
+        if (node->data.execute_stmt.into_targets) {
+            print_indent(indent + 1); printf("INTO:\n");
+            print_list(node->data.execute_stmt.into_targets, indent + 2);
+        }
+        if (node->data.execute_stmt.using_sources) {
+            print_indent(indent + 1); printf("USING:\n");
+            print_list(node->data.execute_stmt.using_sources, indent + 2);
+        }
+        break;
+    case AST_EXECUTE_IMMEDIATE:
+        printf("\n");
+        if (node->data.execute_immediate.sql_expr) {
+            print_indent(indent + 1); printf("SQL:\n");
+            ast_print(node->data.execute_immediate.sql_expr, indent + 2);
+        }
+        if (node->data.execute_immediate.into_targets) {
+            print_indent(indent + 1); printf("INTO:\n");
+            print_list(node->data.execute_immediate.into_targets, indent + 2);
+        }
+        if (node->data.execute_immediate.using_sources) {
+            print_indent(indent + 1); printf("USING:\n");
+            print_list(node->data.execute_immediate.using_sources, indent + 2);
+        }
+        break;
+    case AST_DEALLOCATE_PREPARE:
+        printf(": %s\n", node->data.deallocate_prepare.stmt_name ? node->data.deallocate_prepare.stmt_name : "(anon)");
+        break;
+    case AST_DESCRIBE:
+        printf(": %s%s\n", node->data.describe_stmt.is_input ? "INPUT " : "OUTPUT ",
+               node->data.describe_stmt.stmt_name ? node->data.describe_stmt.stmt_name : "(anon)");
+        if (node->data.describe_stmt.descriptor_name) {
+            print_indent(indent + 1); printf("DESCRIPTOR: %s\n", node->data.describe_stmt.descriptor_name);
+        }
+        break;
+    case AST_ALLOCATE_DESCRIPTOR:
+        printf(": %s\n", node->data.allocate_descriptor.descriptor_name ? node->data.allocate_descriptor.descriptor_name : "(anon)");
+        if (node->data.allocate_descriptor.max_count) {
+            print_indent(indent + 1); printf("MAX:\n");
+            ast_print(node->data.allocate_descriptor.max_count, indent + 2);
+        }
+        break;
+    case AST_DEALLOCATE_DESCRIPTOR:
+        printf(": %s\n", node->data.deallocate_descriptor.descriptor_name ? node->data.deallocate_descriptor.descriptor_name : "(anon)");
+        break;
+    case AST_SET_DESCRIPTOR:
+        printf(": %s\n", node->data.set_descriptor.descriptor_name ? node->data.set_descriptor.descriptor_name : "(anon)");
+        if (node->data.set_descriptor.item_number) {
+            print_indent(indent + 1); printf("ITEM:\n");
+            ast_print(node->data.set_descriptor.item_number, indent + 2);
+        }
+        if (node->data.set_descriptor.assignments) {
+            print_indent(indent + 1); printf("ASSIGNMENTS:\n");
+            print_list(node->data.set_descriptor.assignments, indent + 2);
+        }
+        break;
+    case AST_GET_DESCRIPTOR:
+        printf(": %s\n", node->data.get_descriptor.descriptor_name ? node->data.get_descriptor.descriptor_name : "(anon)");
+        if (node->data.get_descriptor.item_number) {
+            print_indent(indent + 1); printf("ITEM:\n");
+            ast_print(node->data.get_descriptor.item_number, indent + 2);
+        }
+        if (node->data.get_descriptor.assignments) {
+            print_indent(indent + 1); printf("ASSIGNMENTS:\n");
+            print_list(node->data.get_descriptor.assignments, indent + 2);
+        }
+        break;
+    case AST_METHOD_INVOCATION:
+        printf(": %s\n", node->data.method_invocation.method_name ? node->data.method_invocation.method_name : "(anon)");
+        if (node->data.method_invocation.object) {
+            print_indent(indent + 1); printf("OBJECT:\n");
+            ast_print(node->data.method_invocation.object, indent + 2);
+        }
+        if (node->data.method_invocation.args) {
+            print_indent(indent + 1); printf("ARGS:\n");
+            print_list(node->data.method_invocation.args, indent + 2);
+        }
+        break;
+    case AST_STATIC_METHOD:
+        printf(": %s::%s\n",
+               node->data.static_method.type_name ? node->data.static_method.type_name : "(type)",
+               node->data.static_method.method_name ? node->data.static_method.method_name : "(method)");
+        if (node->data.static_method.args) {
+            print_indent(indent + 1); printf("ARGS:\n");
+            print_list(node->data.static_method.args, indent + 2);
+        }
+        break;
+    case AST_NEW:
+        printf(": %s\n", node->data.new_expr.constructor_name ? node->data.new_expr.constructor_name : "(anon)");
+        if (node->data.new_expr.args) {
+            print_indent(indent + 1); printf("ARGS:\n");
+            print_list(node->data.new_expr.args, indent + 2);
+        }
+        break;
+    case AST_DEREFERENCE_OP:
+        printf(": %s\n", node->data.dereference_op.attr_name ? node->data.dereference_op.attr_name : "(attr)");
+        if (node->data.dereference_op.expr) {
+            print_indent(indent + 1); printf("EXPR:\n");
+            ast_print(node->data.dereference_op.expr, indent + 2);
+        }
+        break;
+    case AST_CREATE_MODULE:
+        printf(": %s\n", node->data.create_module.module_name ? node->data.create_module.module_name : "(anon)");
+        if (node->data.create_module.charset) {
+            print_indent(indent + 1); printf("CHARSET: %s\n", node->data.create_module.charset);
+        }
+        if (node->data.create_module.schema_name) {
+            print_indent(indent + 1); printf("SCHEMA: %s\n", node->data.create_module.schema_name);
+        }
+        if (node->data.create_module.contents) {
+            print_indent(indent + 1); printf("CONTENTS:\n");
+            print_list(node->data.create_module.contents, indent + 2);
+        }
+        break;
+    case AST_DROP_MODULE:
+        printf(": %s%s\n",
+               node->data.drop_module.module_name ? node->data.drop_module.module_name : "(anon)",
+               node->data.drop_module.cascade ? " CASCADE" : " RESTRICT");
+        break;
+    case AST_CREATE_TRANSFORM:
+        printf(":\n");
+        if (node->data.create_transform.type_name) {
+            print_indent(indent + 1); printf("FOR TYPE:\n");
+            ast_print(node->data.create_transform.type_name, indent + 2);
+        }
+        if (node->data.create_transform.transform_groups) {
+            print_indent(indent + 1); printf("GROUPS:\n");
+            print_list(node->data.create_transform.transform_groups, indent + 2);
+        }
+        break;
+    case AST_DROP_TRANSFORM:
+        printf(": %s%s\n",
+               node->data.drop_transform.drop_all ? "ALL" :
+               (node->data.drop_transform.group_name ? node->data.drop_transform.group_name : "(anon)"),
+               node->data.drop_transform.cascade ? " CASCADE" : " RESTRICT");
+        if (node->data.drop_transform.type_name) {
+            print_indent(indent + 1); printf("FOR TYPE:\n");
+            ast_print(node->data.drop_transform.type_name, indent + 2);
+        }
+        break;
+    case AST_TRANSFORM_GROUP:
+        printf(": %s\n", node->data.transform_group.group_name ? node->data.transform_group.group_name : "(anon)");
+        if (node->data.transform_group.elements) {
+            print_list(node->data.transform_group.elements, indent + 1);
+        }
+        break;
+    case AST_TRANSFORM_ELEMENT:
+        printf(": %s\n", node->data.transform_element.to_sql ? "TO SQL" : "FROM SQL");
+        if (node->data.transform_element.routine) {
+            print_indent(indent + 1); printf("WITH:\n");
+            ast_print(node->data.transform_element.routine, indent + 2);
+        }
+        break;
+    case AST_FREE_LOCATOR:
+        printf(":\n");
+        if (node->data.locator_stmt.locators) {
+            print_list(node->data.locator_stmt.locators, indent + 1);
+        }
+        break;
+    case AST_HOLD_LOCATOR:
+        printf(":\n");
+        if (node->data.locator_stmt.locators) {
+            print_list(node->data.locator_stmt.locators, indent + 1);
+        }
         break;
     case AST_PARAM_DECL:
         printf(": %s %s\n", node->data.param_decl.mode ? node->data.param_decl.mode : "IN",

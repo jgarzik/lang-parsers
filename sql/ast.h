@@ -172,6 +172,7 @@ typedef enum {
     AST_EXTRACT, AST_SUBSTRING, AST_TRIM, AST_POSITION,
     AST_UPPER, AST_LOWER, AST_CHAR_LENGTH, AST_OCTET_LENGTH,
     AST_BIT_LENGTH, AST_CARDINALITY, AST_MOD_FUNC, AST_OVERLAY,
+    AST_CONVERT, AST_TRANSLATE, AST_COLLATE,
 
     /* Subquery */
     AST_SUBQUERY, AST_SCALAR_SUBQUERY,
@@ -217,9 +218,45 @@ typedef enum {
     /* DDL - Domain */
     AST_CREATE_DOMAIN, AST_ALTER_DOMAIN, AST_DROP_DOMAIN,
 
+    /* DDL - Character Set, Collation, Translation */
+    AST_CREATE_CHARSET, AST_DROP_CHARSET,
+    AST_CREATE_COLLATION, AST_DROP_COLLATION,
+    AST_CREATE_TRANSLATION, AST_DROP_TRANSLATION,
+
     /* DDL - User-defined types */
     AST_CREATE_TYPE, AST_ATTRIBUTE_DEF, AST_ALTER_TYPE, AST_DROP_TYPE,
     AST_CREATE_CAST,
+
+    /* DDL - User-defined ordering */
+    AST_CREATE_ORDERING, AST_DROP_ORDERING,
+
+    /* Type expressions */
+    AST_ROW_TYPE_DEF, AST_REF_TYPE,
+
+    /* DEREF function */
+    AST_DEREF,
+
+    /* Object-Relational: method invocation */
+    AST_METHOD_INVOCATION,  /* expr.method_name([args]) */
+    AST_STATIC_METHOD,      /* Type::method_name([args]) */
+    AST_NEW,                /* NEW constructor([args]) */
+    AST_DEREFERENCE_OP,     /* expr -> attr */
+
+    /* Array/Collection expressions */
+    AST_ARRAY_SUBSCRIPT, AST_ARRAY_CONSTRUCTOR, AST_UNNEST,
+
+    /* Dynamic SQL */
+    AST_PREPARE, AST_EXECUTE, AST_EXECUTE_IMMEDIATE, AST_DEALLOCATE_PREPARE,
+    AST_DESCRIBE, AST_ALLOCATE_DESCRIPTOR, AST_DEALLOCATE_DESCRIPTOR,
+    AST_SET_DESCRIPTOR, AST_GET_DESCRIPTOR,
+
+    /* Module/Transform */
+    AST_CREATE_MODULE, AST_DROP_MODULE,
+    AST_CREATE_TRANSFORM, AST_DROP_TRANSFORM,
+    AST_TRANSFORM_GROUP, AST_TRANSFORM_ELEMENT,
+
+    /* Locator statements */
+    AST_FREE_LOCATOR, AST_HOLD_LOCATOR,
 
     /* DDL - Assertions */
     AST_CREATE_ASSERTION, AST_DROP_ASSERTION,
@@ -238,6 +275,7 @@ typedef enum {
 
     /* Procedures and Functions */
     AST_CREATE_PROCEDURE, AST_CREATE_FUNCTION, AST_DROP_PROCEDURE, AST_DROP_FUNCTION,
+    AST_ALTER_ROUTINE,
     AST_PARAM_DECL, AST_CALL, AST_RETURN_STMT,
 
     /* Control Flow */
@@ -373,6 +411,15 @@ struct AstNode {
         /* MOD function: MOD(dividend, divisor) */
         struct { AstNode *dividend; AstNode *divisor; } mod_func;
 
+        /* CONVERT: CONVERT(expr USING conversion_name) */
+        struct { AstNode *expr; char *conversion_name; } convert_func;
+
+        /* TRANSLATE: TRANSLATE(expr USING translation_name) */
+        struct { AstNode *expr; char *translation_name; } translate_func;
+
+        /* COLLATE: expr COLLATE collation_name */
+        struct { AstNode *expr; char *collation_name; } collate_expr;
+
         /* Subquery */
         struct { AstNode *query; } subquery;
 
@@ -507,6 +554,24 @@ struct AstNode {
 
         /* DROP DOMAIN */
         struct { char *name; bool cascade; } drop_domain;
+
+        /* CREATE CHARACTER SET: CREATE CHARACTER SET name AS GET charset_source [COLLATE collation] */
+        struct { char *name; char *source_charset; char *collation; } create_charset;
+
+        /* DROP CHARACTER SET */
+        struct { char *name; bool cascade; } drop_charset;
+
+        /* CREATE COLLATION: CREATE COLLATION name FOR charset FROM existing [PAD SPACE | NO PAD] */
+        struct { char *name; char *for_charset; char *from_collation; bool pad_space; } create_collation;
+
+        /* DROP COLLATION */
+        struct { char *name; bool cascade; } drop_collation;
+
+        /* CREATE TRANSLATION: CREATE TRANSLATION name FOR source_charset TO target_charset FROM translation_source */
+        struct { char *name; char *source_charset; char *target_charset; char *from_translation; } create_translation;
+
+        /* DROP TRANSLATION */
+        struct { char *name; bool cascade; } drop_translation;
 
         /* CREATE TYPE (structured types) */
         struct {
@@ -662,6 +727,112 @@ struct AstNode {
             char *name;
             bool cascade;
         } drop_function;
+        /* ALTER ROUTINE: ALTER {PROCEDURE|FUNCTION} name characteristic ... [RESTRICT] */
+        struct {
+            char *name;
+            AstList *characteristics;
+            bool has_restrict;
+        } alter_routine;
+        /* CREATE ORDERING: CREATE ORDERING FOR type ORDER FULL BY ... */
+        struct {
+            char *type_name;
+            char *ordering_type;  /* "EQUALS" or "FULL" */
+            char *order_by;       /* "RELATIVE WITH", "MAP WITH", "STATE" */
+            char *routine_name;   /* comparison routine name */
+        } create_ordering;
+        /* DROP ORDERING: DROP ORDERING FOR type [CASCADE|RESTRICT] */
+        struct {
+            char *type_name;
+            bool cascade;
+        } drop_ordering;
+        /* ROW type definition: ROW(field1 type1, field2 type2, ...) */
+        struct {
+            AstList *fields;      /* list of field definitions */
+        } row_type;
+        /* REF type: REF(type) [SCOPE table] */
+        struct {
+            char *ref_type;       /* referenced type name */
+            char *scope_table;    /* SCOPE table (optional) */
+        } ref_type;
+        /* DEREF function: DEREF(ref_expr) */
+        struct {
+            AstNode *expr;
+        } deref_func;
+        /* Method invocation: expr.method_name([args]) */
+        struct {
+            AstNode *object;
+            char *method_name;
+            AstList *args;
+        } method_invocation;
+        /* Static method: Type::method_name([args]) */
+        struct {
+            char *type_name;
+            char *method_name;
+            AstList *args;
+        } static_method;
+        /* NEW: NEW constructor_name([args]) */
+        struct {
+            char *constructor_name;
+            AstList *args;
+        } new_expr;
+        /* Dereference operator: expr -> attr */
+        struct {
+            AstNode *expr;
+            char *attr_name;
+        } dereference_op;
+        /* CREATE MODULE */
+        struct {
+            char *module_name;
+            char *charset;      /* NAMES ARE charset */
+            char *schema_name;  /* SCHEMA default_schema */
+            AstNode *path_spec;
+            AstList *contents;  /* list of routines */
+        } create_module;
+        /* DROP MODULE */
+        struct {
+            char *module_name;
+            bool cascade;
+        } drop_module;
+        /* CREATE TRANSFORM */
+        struct {
+            AstNode *type_name;
+            AstList *transform_groups;
+        } create_transform;
+        /* DROP TRANSFORM */
+        struct {
+            bool drop_all;      /* DROP TRANSFORMS ALL or specific group */
+            char *group_name;   /* if not drop_all */
+            AstNode *type_name;
+            bool cascade;
+        } drop_transform;
+        /* Transform group: group_name (to_sql, from_sql) */
+        struct {
+            char *group_name;
+            AstList *elements;  /* list of transform elements */
+        } transform_group;
+        /* Transform element: TO SQL WITH routine or FROM SQL WITH routine */
+        struct {
+            bool to_sql;        /* true = TO SQL, false = FROM SQL */
+            AstNode *routine;   /* specific routine designator */
+        } transform_element;
+        /* FREE LOCATOR / HOLD LOCATOR */
+        struct {
+            AstList *locators;  /* list of locator references */
+        } locator_stmt;
+        /* Array subscript: array_expr[index] */
+        struct {
+            AstNode *array;
+            AstNode *index;
+        } array_subscript;
+        /* Array constructor: ARRAY[elem1, elem2, ...] */
+        struct {
+            AstList *elements;
+        } array_constructor;
+        /* UNNEST: UNNEST(collection) [WITH ORDINALITY] */
+        struct {
+            AstNode *collection;
+            bool with_ordinality;
+        } unnest;
         struct {
             const char *mode;  /* IN, OUT, INOUT */
             char *name;
@@ -820,6 +991,64 @@ struct AstNode {
         /* Statement list */
         struct { AstList *stmts; } stmt_list;
 
+        /* Dynamic SQL */
+        /* PREPARE: PREPARE stmt_name FROM string_expr */
+        struct {
+            char *stmt_name;
+            AstNode *sql_expr;
+        } prepare_stmt;
+
+        /* EXECUTE: EXECUTE stmt_name [INTO targets] [USING sources] */
+        struct {
+            char *stmt_name;
+            AstList *into_targets;
+            AstList *using_sources;
+        } execute_stmt;
+
+        /* EXECUTE IMMEDIATE: EXECUTE IMMEDIATE sql_expr */
+        struct {
+            AstNode *sql_expr;
+            AstList *into_targets;
+            AstList *using_sources;
+        } execute_immediate;
+
+        /* DEALLOCATE PREPARE: DEALLOCATE PREPARE stmt_name */
+        struct {
+            char *stmt_name;
+        } deallocate_prepare;
+
+        /* DESCRIBE: DESCRIBE [INPUT|OUTPUT] stmt_name USING [SQL] DESCRIPTOR descriptor */
+        struct {
+            char *stmt_name;
+            char *descriptor_name;
+            bool is_input;  /* true for INPUT, false for OUTPUT */
+        } describe_stmt;
+
+        /* ALLOCATE DESCRIPTOR: ALLOCATE [SQL] DESCRIPTOR name [WITH MAX count] */
+        struct {
+            char *descriptor_name;
+            AstNode *max_count;
+        } allocate_descriptor;
+
+        /* DEALLOCATE DESCRIPTOR: DEALLOCATE [SQL] DESCRIPTOR name */
+        struct {
+            char *descriptor_name;
+        } deallocate_descriptor;
+
+        /* SET DESCRIPTOR: SET [SQL] DESCRIPTOR name VALUE item_number assignments */
+        struct {
+            char *descriptor_name;
+            AstNode *item_number;
+            AstList *assignments;
+        } set_descriptor;
+
+        /* GET DESCRIPTOR: GET [SQL] DESCRIPTOR name target = header_item / VALUE item_number targets */
+        struct {
+            char *descriptor_name;
+            AstNode *item_number;       /* NULL for header items like COUNT */
+            AstList *assignments;       /* target = item pairs */
+        } get_descriptor;
+
     } data;
 };
 
@@ -872,6 +1101,24 @@ AstNode *ast_is_not_distinct_from(AstNode *left, AstNode *right);
 AstNode *ast_is_of(AstNode *expr, AstList *type_list, bool negated);
 AstNode *ast_treat(AstNode *expr, AstNode *target_type);
 
+/* ========== Object-Relational Constructors ========== */
+
+AstNode *ast_method_invocation(AstNode *object, const char *method_name, AstList *args);
+AstNode *ast_static_method(const char *type_name, const char *method_name, AstList *args);
+AstNode *ast_new_expr(const char *constructor_name, AstList *args);
+AstNode *ast_dereference_op(AstNode *expr, const char *attr_name);
+
+/* ========== Module/Transform Constructors ========== */
+
+AstNode *ast_create_module(const char *name, const char *charset, const char *schema, AstNode *path, AstList *contents);
+AstNode *ast_drop_module(const char *name, bool cascade);
+AstNode *ast_create_transform(AstNode *type_name, AstList *transform_groups);
+AstNode *ast_drop_transform(bool drop_all, const char *group_name, AstNode *type_name, bool cascade);
+AstNode *ast_transform_group(const char *group_name, AstList *elements);
+AstNode *ast_transform_element(bool to_sql, AstNode *routine);
+AstNode *ast_free_locator(AstList *locators);
+AstNode *ast_hold_locator(AstList *locators);
+
 /* ========== CASE Constructors ========== */
 
 AstNode *ast_case_simple(AstNode *operand, AstList *when_clauses, AstNode *else_result);
@@ -897,6 +1144,9 @@ AstNode *ast_bit_length(AstNode *expr);
 AstNode *ast_cardinality(AstNode *expr);
 AstNode *ast_mod_func(AstNode *dividend, AstNode *divisor);
 AstNode *ast_overlay(AstNode *str, AstNode *placement, AstNode *start, AstNode *length);
+AstNode *ast_convert(AstNode *expr, const char *conversion_name);
+AstNode *ast_translate(AstNode *expr, const char *translation_name);
+AstNode *ast_collate(AstNode *expr, const char *collation_name);
 
 /* ========== Subquery Constructors ========== */
 
@@ -973,6 +1223,14 @@ AstNode *ast_create_domain(const char *name, AstNode *data_type, AstNode *defaul
 AstNode *ast_alter_domain(const char *name, const char *action_type, AstNode *value);
 AstNode *ast_drop_domain(const char *name, bool cascade);
 
+/* Character Set, Collation, Translation */
+AstNode *ast_create_charset(const char *name, const char *source_charset, const char *collation);
+AstNode *ast_drop_charset(const char *name, bool cascade);
+AstNode *ast_create_collation(const char *name, const char *for_charset, const char *from_collation, bool pad_space);
+AstNode *ast_drop_collation(const char *name, bool cascade);
+AstNode *ast_create_translation(const char *name, const char *source_charset, const char *target_charset, const char *from_translation);
+AstNode *ast_drop_translation(const char *name, bool cascade);
+
 /* User-defined types */
 AstNode *ast_create_type(AstNode *name, AstNode *under_type, AstList *attributes,
                          bool is_instantiable, bool is_final);
@@ -1017,6 +1275,15 @@ AstNode *ast_create_procedure(const char *name, AstList *params, AstList *charac
 AstNode *ast_create_function(const char *name, AstList *params, AstNode *return_type, AstList *characteristics, AstNode *body);
 AstNode *ast_drop_procedure(const char *name, bool cascade);
 AstNode *ast_drop_function(const char *name, bool cascade);
+AstNode *ast_alter_routine(const char *name, AstList *characteristics, bool has_restrict);
+AstNode *ast_create_ordering(const char *type_name, const char *ordering_type, const char *order_by, const char *routine_name);
+AstNode *ast_drop_ordering(const char *type_name, bool cascade);
+AstNode *ast_row_type(AstList *fields);
+AstNode *ast_ref_type(const char *ref_type, const char *scope_table);
+AstNode *ast_deref(AstNode *expr);
+AstNode *ast_array_subscript(AstNode *array, AstNode *index);
+AstNode *ast_array_constructor(AstList *elements);
+AstNode *ast_unnest(AstNode *collection, bool with_ordinality);
 AstNode *ast_param_decl(const char *mode, const char *name, AstNode *data_type);
 AstNode *ast_call_stmt(AstNode *routine_name, AstList *args);
 AstNode *ast_return_stmt(AstNode *expr);
@@ -1073,6 +1340,18 @@ AstNode *ast_set_connection(const char *connection_name, bool is_default);
 AstNode *ast_for_stmt(const char *label, const char *loop_var, const char *cursor_name,
                       bool is_insensitive, bool is_sensitive, AstNode *query, AstNode *body);
 AstNode *ast_case_stmt(bool is_simple, AstNode *operand, AstList *when_clauses, AstNode *else_body);
+
+/* ========== Dynamic SQL Constructors ========== */
+
+AstNode *ast_prepare(const char *stmt_name, AstNode *sql_expr);
+AstNode *ast_execute(const char *stmt_name, AstList *into_targets, AstList *using_sources);
+AstNode *ast_execute_immediate(AstNode *sql_expr, AstList *into_targets, AstList *using_sources);
+AstNode *ast_deallocate_prepare(const char *stmt_name);
+AstNode *ast_describe(const char *stmt_name, const char *descriptor_name, bool is_input);
+AstNode *ast_allocate_descriptor(const char *descriptor_name, AstNode *max_count);
+AstNode *ast_deallocate_descriptor(const char *descriptor_name);
+AstNode *ast_set_descriptor(const char *descriptor_name, AstNode *item_number, AstList *assignments);
+AstNode *ast_get_descriptor(const char *descriptor_name, AstNode *item_number, AstList *assignments);
 
 /* ========== Top-level Constructors ========== */
 
