@@ -976,4 +976,92 @@ END;
 DROP TRIGGER audit_insert;
 DROP TRIGGER old_trigger;
 
+-- ========================================
+-- PROCEDURES AND FUNCTIONS
+-- ========================================
+
+-- Simple procedure with no parameters
+CREATE PROCEDURE do_nothing()
+SELECT 1;
+
+-- Procedure with IN parameters
+CREATE PROCEDURE update_salary(IN emp_id INTEGER, IN new_salary DECIMAL(10,2))
+UPDATE employees SET salary = new_salary WHERE id = emp_id;
+
+-- Procedure with OUT parameter
+CREATE PROCEDURE get_count(OUT total INTEGER)
+SELECT COUNT(*) FROM employees;
+
+-- Procedure with INOUT parameter
+CREATE PROCEDURE increment_value(INOUT val INTEGER)
+SELECT val + 1;
+
+-- Procedure with multiple characteristics
+CREATE PROCEDURE complex_proc(IN x INTEGER)
+LANGUAGE SQL
+DETERMINISTIC
+CONTAINS SQL
+SQL SECURITY DEFINER
+SELECT x;
+
+-- Procedure with compound body
+CREATE PROCEDURE multi_step(IN id INTEGER)
+BEGIN
+  UPDATE employees SET status = 1 WHERE emp_id = id;
+  INSERT INTO audit_log (action_name) VALUES ('updated')
+END;
+
+-- Procedure with BEGIN ATOMIC
+CREATE PROCEDURE atomic_proc(IN x INTEGER)
+BEGIN ATOMIC
+  INSERT INTO t1 VALUES (x);
+  INSERT INTO t2 VALUES (x)
+END;
+
+-- Simple function returning value
+CREATE FUNCTION double_it(x INTEGER) RETURNS INTEGER
+RETURN x * 2;
+
+-- Function with DECIMAL return type
+CREATE FUNCTION calc_tax(amount DECIMAL(10,2)) RETURNS DECIMAL(10,2)
+DETERMINISTIC
+RETURN amount * 0.25;
+
+-- Function with multiple parameters
+CREATE FUNCTION add_numbers(a INTEGER, b INTEGER) RETURNS INTEGER
+RETURN a + b;
+
+-- Function with characteristics
+CREATE FUNCTION get_status(emp_id INTEGER) RETURNS VARCHAR(20)
+LANGUAGE SQL
+NOT DETERMINISTIC
+READS SQL DATA
+SQL SECURITY INVOKER
+SELECT status FROM employees WHERE id = emp_id;
+
+-- Function with compound body
+CREATE FUNCTION complex_calc(x INTEGER) RETURNS INTEGER
+BEGIN
+  RETURN x * x + 1
+END;
+
+-- CALL statements
+CALL do_nothing();
+CALL update_salary(123, 75000.00);
+CALL increment_value(42);
+CALL schema_name.proc_name(1, 2, 3);
+
+-- RETURN statements (standalone)
+RETURN 42;
+RETURN x + y;
+RETURN;
+
+-- DROP statements
+DROP PROCEDURE do_nothing;
+DROP PROCEDURE old_proc CASCADE;
+DROP PROCEDURE temp_proc RESTRICT;
+DROP FUNCTION double_it;
+DROP FUNCTION calc_tax CASCADE;
+DROP FUNCTION old_func RESTRICT;
+
 -- End of megatest

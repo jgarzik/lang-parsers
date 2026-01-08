@@ -198,6 +198,10 @@ typedef enum {
     /* Triggers */
     AST_CREATE_TRIGGER, AST_DROP_TRIGGER,
 
+    /* Procedures and Functions */
+    AST_CREATE_PROCEDURE, AST_CREATE_FUNCTION, AST_DROP_PROCEDURE, AST_DROP_FUNCTION,
+    AST_PARAM_DECL, AST_CALL, AST_RETURN_STMT,
+
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
@@ -489,6 +493,41 @@ struct AstNode {
             char *name;
         } drop_trigger;
 
+        /* Procedures and Functions */
+        struct {
+            char *name;
+            AstList *params;
+            AstList *characteristics;
+            AstNode *body;
+        } create_procedure;
+        struct {
+            char *name;
+            AstList *params;
+            AstNode *return_type;
+            AstList *characteristics;
+            AstNode *body;
+        } create_function;
+        struct {
+            char *name;
+            bool cascade;
+        } drop_procedure;
+        struct {
+            char *name;
+            bool cascade;
+        } drop_function;
+        struct {
+            const char *mode;  /* IN, OUT, INOUT */
+            char *name;
+            AstNode *data_type;
+        } param_decl;
+        struct {
+            AstNode *routine_name;
+            AstList *args;
+        } call_stmt;
+        struct {
+            AstNode *expr;
+        } return_stmt;
+
         /* Transaction statements */
         struct { char *savepoint_name; } savepoint;
         struct { bool and_chain; } commit;
@@ -657,6 +696,15 @@ AstNode *ast_create_trigger(const char *name, const char *timing, const char *ev
                             AstNode *table, AstList *update_columns, AstList *referencing,
                             bool for_each_row, AstNode *when_condition, AstNode *action);
 AstNode *ast_drop_trigger(const char *name);
+
+/* Procedures and Functions */
+AstNode *ast_create_procedure(const char *name, AstList *params, AstList *characteristics, AstNode *body);
+AstNode *ast_create_function(const char *name, AstList *params, AstNode *return_type, AstList *characteristics, AstNode *body);
+AstNode *ast_drop_procedure(const char *name, bool cascade);
+AstNode *ast_drop_function(const char *name, bool cascade);
+AstNode *ast_param_decl(const char *mode, const char *name, AstNode *data_type);
+AstNode *ast_call_stmt(AstNode *routine_name, AstList *args);
+AstNode *ast_return_stmt(AstNode *expr);
 
 /* ========== Transaction Constructors ========== */
 

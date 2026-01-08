@@ -878,6 +878,62 @@ AstNode *ast_drop_trigger(const char *name) {
     return n;
 }
 
+/* ========== Procedure/Function Constructors ========== */
+
+AstNode *ast_create_procedure(const char *name, AstList *params, AstList *characteristics, AstNode *body) {
+    AstNode *n = alloc_node(AST_CREATE_PROCEDURE);
+    n->data.create_procedure.name = strdup(name);
+    n->data.create_procedure.params = params;
+    n->data.create_procedure.characteristics = characteristics;
+    n->data.create_procedure.body = body;
+    return n;
+}
+
+AstNode *ast_create_function(const char *name, AstList *params, AstNode *return_type, AstList *characteristics, AstNode *body) {
+    AstNode *n = alloc_node(AST_CREATE_FUNCTION);
+    n->data.create_function.name = strdup(name);
+    n->data.create_function.params = params;
+    n->data.create_function.return_type = return_type;
+    n->data.create_function.characteristics = characteristics;
+    n->data.create_function.body = body;
+    return n;
+}
+
+AstNode *ast_drop_procedure(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_PROCEDURE);
+    n->data.drop_procedure.name = strdup(name);
+    n->data.drop_procedure.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_drop_function(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_FUNCTION);
+    n->data.drop_function.name = strdup(name);
+    n->data.drop_function.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_param_decl(const char *mode, const char *name, AstNode *data_type) {
+    AstNode *n = alloc_node(AST_PARAM_DECL);
+    n->data.param_decl.mode = mode;
+    n->data.param_decl.name = strdup(name);
+    n->data.param_decl.data_type = data_type;
+    return n;
+}
+
+AstNode *ast_call_stmt(AstNode *routine_name, AstList *args) {
+    AstNode *n = alloc_node(AST_CALL);
+    n->data.call_stmt.routine_name = routine_name;
+    n->data.call_stmt.args = args;
+    return n;
+}
+
+AstNode *ast_return_stmt(AstNode *expr) {
+    AstNode *n = alloc_node(AST_RETURN_STMT);
+    n->data.return_stmt.expr = expr;
+    return n;
+}
+
 /* ========== Transaction Constructors ========== */
 
 AstNode *ast_commit(bool and_chain) {
@@ -1051,6 +1107,13 @@ const char *ast_kind_name(AstKind kind) {
     case AST_DROP_ROLE: return "DROP_ROLE";
     case AST_CREATE_TRIGGER: return "CREATE_TRIGGER";
     case AST_DROP_TRIGGER: return "DROP_TRIGGER";
+    case AST_CREATE_PROCEDURE: return "CREATE_PROCEDURE";
+    case AST_CREATE_FUNCTION: return "CREATE_FUNCTION";
+    case AST_DROP_PROCEDURE: return "DROP_PROCEDURE";
+    case AST_DROP_FUNCTION: return "DROP_FUNCTION";
+    case AST_PARAM_DECL: return "PARAM_DECL";
+    case AST_CALL: return "CALL";
+    case AST_RETURN_STMT: return "RETURN";
     case AST_COMMIT: return "COMMIT";
     case AST_ROLLBACK: return "ROLLBACK";
     case AST_SAVEPOINT: return "SAVEPOINT";
@@ -1710,6 +1773,64 @@ void ast_print(AstNode *node, int indent) {
         break;
     case AST_DROP_TRIGGER:
         printf(": %s\n", node->data.drop_trigger.name);
+        break;
+    case AST_CREATE_PROCEDURE:
+        printf(": %s\n", node->data.create_procedure.name);
+        if (node->data.create_procedure.params) {
+            print_indent(indent + 1); printf("PARAMS:\n");
+            print_list(node->data.create_procedure.params, indent + 2);
+        }
+        if (node->data.create_procedure.body) {
+            print_indent(indent + 1); printf("BODY:\n");
+            ast_print(node->data.create_procedure.body, indent + 2);
+        }
+        break;
+    case AST_CREATE_FUNCTION:
+        printf(": %s\n", node->data.create_function.name);
+        if (node->data.create_function.params) {
+            print_indent(indent + 1); printf("PARAMS:\n");
+            print_list(node->data.create_function.params, indent + 2);
+        }
+        if (node->data.create_function.return_type) {
+            print_indent(indent + 1); printf("RETURNS:\n");
+            ast_print(node->data.create_function.return_type, indent + 2);
+        }
+        if (node->data.create_function.body) {
+            print_indent(indent + 1); printf("BODY:\n");
+            ast_print(node->data.create_function.body, indent + 2);
+        }
+        break;
+    case AST_DROP_PROCEDURE:
+        printf(": %s%s\n", node->data.drop_procedure.name,
+               node->data.drop_procedure.cascade ? " CASCADE" : "");
+        break;
+    case AST_DROP_FUNCTION:
+        printf(": %s%s\n", node->data.drop_function.name,
+               node->data.drop_function.cascade ? " CASCADE" : "");
+        break;
+    case AST_PARAM_DECL:
+        printf(": %s %s\n", node->data.param_decl.mode ? node->data.param_decl.mode : "IN",
+               node->data.param_decl.name);
+        if (node->data.param_decl.data_type) {
+            ast_print(node->data.param_decl.data_type, indent + 1);
+        }
+        break;
+    case AST_CALL:
+        printf("\n");
+        if (node->data.call_stmt.routine_name) {
+            print_indent(indent + 1); printf("ROUTINE:\n");
+            ast_print(node->data.call_stmt.routine_name, indent + 2);
+        }
+        if (node->data.call_stmt.args) {
+            print_indent(indent + 1); printf("ARGS:\n");
+            print_list(node->data.call_stmt.args, indent + 2);
+        }
+        break;
+    case AST_RETURN_STMT:
+        printf("\n");
+        if (node->data.return_stmt.expr) {
+            ast_print(node->data.return_stmt.expr, indent + 1);
+        }
         break;
     case AST_COMMIT:
         printf("%s\n", node->data.commit.and_chain ? " AND CHAIN" : "");

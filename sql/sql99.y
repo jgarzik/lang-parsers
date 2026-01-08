@@ -61,12 +61,12 @@ AstNode *parsed_ast = NULL;
 %token KW_BOOLEAN KW_BOTH KW_BY
 %token KW_CALL KW_CASCADE KW_CASCADED KW_CASE KW_CAST KW_CHAIN KW_CHAR
 %token KW_CHARACTER KW_CHAR_LENGTH KW_CHECK KW_CLOB KW_CLOSE KW_COALESCE
-%token KW_COLLATE KW_COLUMN KW_COMMIT KW_CONNECT KW_CONSTRAINT
+%token KW_COLLATE KW_COLUMN KW_COMMIT KW_CONNECT KW_CONSTRAINT KW_CONTAINS
 %token KW_CORRESPONDING KW_COUNT KW_CREATE KW_CROSS KW_CUBE KW_CURRENT
 %token KW_CURRENT_DATE KW_CURRENT_TIME KW_CURRENT_TIMESTAMP KW_CURRENT_USER
-%token KW_CURSOR KW_CYCLE
+%token KW_CURSOR KW_CYCLE KW_DATA
 %token KW_DATE KW_DAY KW_DEC KW_DECIMAL KW_DECLARE KW_DEFAULT KW_DEFERRABLE
-%token KW_DEFERRED KW_DELETE KW_DEPTH KW_DEREF KW_DESC KW_DISTINCT KW_DO
+%token KW_DEFERRED KW_DEFINER KW_DELETE KW_DEPTH KW_DEREF KW_DESC KW_DETERMINISTIC KW_DISTINCT KW_DO
 %token KW_DOMAIN KW_DOUBLE KW_DROP
 %token KW_EACH KW_ELSE KW_END KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXEC
 %token KW_EXECUTE KW_EXISTS KW_EXTERNAL KW_EXTRACT
@@ -76,9 +76,9 @@ AstNode *parsed_ast = NULL;
 %token KW_HAVING KW_HOLD KW_HOUR
 %token KW_IDENTITY KW_IF KW_IMMEDIATE KW_IN KW_INCREMENT KW_INDEX KW_INITIALLY KW_INNER
 %token KW_INOUT KW_INPUT KW_INSENSITIVE KW_INSERT KW_INSTEAD KW_INT KW_INTEGER KW_INTERSECT
-%token KW_INTERVAL KW_INTO KW_IS KW_ISOLATION
+%token KW_INTERVAL KW_INTO KW_INVOKER KW_IS KW_ISOLATION
 %token KW_JOIN
-%token KW_KEY
+%token KW_KEY KW_LANGUAGE
 %token KW_LAST KW_LATERAL KW_LEADING KW_LEFT KW_LIKE KW_LOCAL KW_LOCALTIME
 %token KW_LOCALTIMESTAMP KW_LOWER
 %token KW_MATCH KW_MAX KW_MAXVALUE KW_MIN KW_MINVALUE KW_MINUTE KW_MODIFIES KW_MODULE KW_MONTH
@@ -87,11 +87,11 @@ AstNode *parsed_ast = NULL;
 %token KW_OCTET_LENGTH KW_OF KW_OLD KW_ON KW_ONLY KW_OPEN KW_OPTION KW_OR
 %token KW_ORDER KW_OUT KW_OUTER KW_OVERLAPS
 %token KW_PARTIAL KW_POSITION KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PRIVILEGES KW_PROCEDURE KW_PUBLIC
-%token KW_READ KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
+%token KW_READ KW_READS KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
 %token KW_RELATIVE KW_RELEASE KW_RENAME KW_REPEAT KW_RESTART KW_RESTRICT KW_RESULT KW_RETURN
 %token KW_RETURNS KW_REVOKE KW_RIGHT KW_ROLE KW_ROLLBACK KW_ROLLUP
 %token KW_ROUTINE KW_ROW KW_ROWS
-%token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SELECT KW_SENSITIVE
+%token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SECURITY KW_SELECT KW_SENSITIVE
 %token KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIMILAR KW_SMALLINT
 %token KW_SOME KW_SPECIFIC KW_SQL KW_START KW_STATEMENT KW_SUBSTRING KW_SUM
 %token KW_SYSTEM_USER
@@ -149,6 +149,10 @@ AstNode *parsed_ast = NULL;
 %type <list> trigger_referencing_opt trigger_ref_list
 %type <sval> trigger_timing trigger_event
 %type <bval> trigger_granularity
+%type <node> create_procedure_stmt create_function_stmt drop_procedure_stmt drop_function_stmt
+%type <node> call_stmt return_stmt param_decl routine_body
+%type <list> param_list_opt param_list routine_characteristics
+%type <sval> param_mode
 %type <node> privilege object_type grantee
 %type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
 %type <list> stmt_list select_list select_item_list from_list expr_list column_list
@@ -232,6 +236,18 @@ stmt
     | create_trigger_stmt
         { $$ = $1; }
     | drop_trigger_stmt
+        { $$ = $1; }
+    | create_procedure_stmt
+        { $$ = $1; }
+    | create_function_stmt
+        { $$ = $1; }
+    | drop_procedure_stmt
+        { $$ = $1; }
+    | drop_function_stmt
+        { $$ = $1; }
+    | call_stmt
+        { $$ = $1; }
+    | return_stmt
         { $$ = $1; }
     | commit_stmt
         { $$ = $1; }
@@ -915,6 +931,8 @@ identifier
         { $$ = $1; }
     | KW_ADMIN
         { $$ = strdup("ADMIN"); }
+    | KW_DATA
+        { $$ = strdup("DATA"); }
     | KW_PUBLIC
         { $$ = strdup("PUBLIC"); }
     ;
@@ -1730,6 +1748,114 @@ trigger_action
 drop_trigger_stmt
     : KW_DROP KW_TRIGGER identifier
         { $$ = ast_drop_trigger($3); free($3); }
+    ;
+
+/* ========== Procedures and Functions ========== */
+
+create_procedure_stmt
+    : KW_CREATE KW_PROCEDURE qualified_name '(' param_list_opt ')' routine_characteristics routine_body
+        { $$ = ast_create_procedure($3->data.ident.name, $5, $7, $8); }
+    ;
+
+create_function_stmt
+    : KW_CREATE KW_FUNCTION qualified_name '(' param_list_opt ')' KW_RETURNS data_type routine_characteristics routine_body
+        { $$ = ast_create_function($3->data.ident.name, $5, $8, $9, $10); }
+    ;
+
+param_list_opt
+    : /* empty */
+        { $$ = NULL; }
+    | param_list
+        { $$ = $1; }
+    ;
+
+param_list
+    : param_decl
+        { $$ = ast_list_single($1); }
+    | param_list ',' param_decl
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+param_decl
+    : param_mode identifier data_type
+        { $$ = ast_param_decl($1, $2, $3); free($2); }
+    | identifier data_type
+        { $$ = ast_param_decl("IN", $1, $2); free($1); }
+    ;
+
+param_mode
+    : KW_IN
+        { $$ = "IN"; }
+    | KW_OUT
+        { $$ = "OUT"; }
+    | KW_INOUT
+        { $$ = "INOUT"; }
+    ;
+
+routine_characteristics
+    : /* empty */
+        { $$ = NULL; }
+    | routine_characteristics KW_LANGUAGE KW_SQL
+        { $$ = $1; }
+    | routine_characteristics KW_SPECIFIC identifier
+        { $$ = $1; free($3); }
+    | routine_characteristics KW_DETERMINISTIC
+        { $$ = $1; }
+    | routine_characteristics KW_NOT KW_DETERMINISTIC
+        { $$ = $1; }
+    | routine_characteristics KW_CONTAINS KW_SQL
+        { $$ = $1; }
+    | routine_characteristics KW_NO KW_SQL
+        { $$ = $1; }
+    | routine_characteristics KW_READS KW_SQL KW_DATA
+        { $$ = $1; }
+    | routine_characteristics KW_MODIFIES KW_SQL KW_DATA
+        { $$ = $1; }
+    | routine_characteristics KW_SQL KW_SECURITY KW_DEFINER
+        { $$ = $1; }
+    | routine_characteristics KW_SQL KW_SECURITY KW_INVOKER
+        { $$ = $1; }
+    ;
+
+routine_body
+    : stmt
+        { $$ = $1; }
+    | KW_BEGIN stmt_list KW_END
+        { $$ = ast_stmt_list($2); }
+    | KW_BEGIN KW_ATOMIC stmt_list KW_END
+        { $$ = ast_stmt_list($3); }
+    ;
+
+call_stmt
+    : KW_CALL qualified_name '(' ')'
+        { $$ = ast_call_stmt($2, NULL); }
+    | KW_CALL qualified_name '(' expr_list ')'
+        { $$ = ast_call_stmt($2, $4); }
+    ;
+
+return_stmt
+    : KW_RETURN scalar_expr
+        { $$ = ast_return_stmt($2); }
+    | KW_RETURN
+        { $$ = ast_return_stmt(NULL); }
+    ;
+
+drop_procedure_stmt
+    : KW_DROP KW_PROCEDURE qualified_name
+        { $$ = ast_drop_procedure($3->data.ident.name, false); }
+    | KW_DROP KW_PROCEDURE qualified_name KW_CASCADE
+        { $$ = ast_drop_procedure($3->data.ident.name, true); }
+    | KW_DROP KW_PROCEDURE qualified_name KW_RESTRICT
+        { $$ = ast_drop_procedure($3->data.ident.name, false); }
+    ;
+
+drop_function_stmt
+    : KW_DROP KW_FUNCTION qualified_name
+        { $$ = ast_drop_function($3->data.ident.name, false); }
+    | KW_DROP KW_FUNCTION qualified_name KW_CASCADE
+        { $$ = ast_drop_function($3->data.ident.name, true); }
+    | KW_DROP KW_FUNCTION qualified_name KW_RESTRICT
+        { $$ = ast_drop_function($3->data.ident.name, false); }
     ;
 
 %%
