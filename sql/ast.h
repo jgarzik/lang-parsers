@@ -161,6 +161,7 @@ typedef enum {
     AST_IS_DISTINCT_FROM, AST_IS_NOT_DISTINCT_FROM,
     AST_IS_OF, AST_IS_NOT_OF,
     AST_TREAT,
+    AST_SPECIFICTYPE,
     AST_MATCH_PRED,
 
     /* CASE expressions */
@@ -226,6 +227,7 @@ typedef enum {
     /* DDL - User-defined types */
     AST_CREATE_TYPE, AST_ATTRIBUTE_DEF, AST_ALTER_TYPE, AST_DROP_TYPE,
     AST_CREATE_CAST,
+    AST_DROP_CAST,
 
     /* DDL - User-defined ordering */
     AST_CREATE_ORDERING, AST_DROP_ORDERING,
@@ -370,6 +372,9 @@ struct AstNode {
 
         /* TREAT(expr AS type) - subtype treatment */
         struct { AstNode *expr; AstNode *target_type; } treat;
+
+        /* expr.SPECIFICTYPE - returns most specific type of UDT value */
+        struct { AstNode *expr; } specifictype;
 
         /* CASE simple: CASE expr WHEN ... */
         struct { AstNode *operand; AstList *when_clauses; AstNode *else_result; } case_simple;
@@ -607,6 +612,13 @@ struct AstNode {
             AstNode *function_name; /* NULL for WITHOUT FUNCTION */
             bool as_assignment;     /* AS ASSIGNMENT specified */
         } create_cast;
+
+        /* DROP CAST */
+        struct {
+            AstNode *source_type;   /* source data type */
+            AstNode *target_type;   /* target data type */
+            bool cascade;           /* CASCADE or RESTRICT */
+        } drop_cast;
 
         /* CREATE ASSERTION */
         struct {
@@ -1100,6 +1112,7 @@ AstNode *ast_is_distinct_from(AstNode *left, AstNode *right);
 AstNode *ast_is_not_distinct_from(AstNode *left, AstNode *right);
 AstNode *ast_is_of(AstNode *expr, AstList *type_list, bool negated);
 AstNode *ast_treat(AstNode *expr, AstNode *target_type);
+AstNode *ast_specifictype(AstNode *expr);
 
 /* ========== Object-Relational Constructors ========== */
 
@@ -1239,6 +1252,7 @@ AstNode *ast_alter_type_add(AstNode *type_name, AstNode *attr_def);
 AstNode *ast_alter_type_drop(AstNode *type_name, const char *attr_name, bool cascade);
 AstNode *ast_drop_type(AstNode *name, bool cascade);
 AstNode *ast_create_cast(AstNode *source_type, AstNode *target_type, AstNode *function_name, bool as_assignment);
+AstNode *ast_drop_cast(AstNode *source_type, AstNode *target_type, bool cascade);
 
 /* Assertions */
 AstNode *ast_create_assertion(AstNode *name, AstNode *check_expr);

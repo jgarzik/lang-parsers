@@ -188,6 +188,14 @@ SELECT EXISTS (SELECT 1 FROM t);
 SELECT NOT EXISTS (SELECT * FROM t WHERE x = 0);
 
 -- ============================================================================
+-- UNIQUE PREDICATE
+-- ============================================================================
+
+SELECT * FROM t WHERE UNIQUE (SELECT id FROM s);
+SELECT * FROM orders WHERE UNIQUE (SELECT customer_id FROM order_items);
+SELECT * FROM t WHERE NOT UNIQUE (SELECT parent_id FROM children);
+
+-- ============================================================================
 -- QUANTIFIED COMPARISON
 -- ============================================================================
 
@@ -281,6 +289,12 @@ SELECT CHARACTER_LENGTH(name);
 SELECT OCTET_LENGTH(data);
 SELECT BIT_LENGTH(data);
 
+-- OVERLAY function (SQL:1999)
+SELECT OVERLAY('Thomas' PLACING 'M' FROM 2);
+SELECT OVERLAY('Thomas' PLACING 'M' FROM 2 FOR 3);
+SELECT OVERLAY(name PLACING '***' FROM 1 FOR 3) FROM users;
+SELECT OVERLAY(data PLACING replacement FROM pos) FROM t;
+
 -- Extract
 SELECT EXTRACT(YEAR FROM date_col);
 SELECT EXTRACT(MONTH FROM date_col);
@@ -343,6 +357,8 @@ SELECT * FROM table1, table2, table3;
 
 -- Cross join
 SELECT * FROM t1 CROSS JOIN t2;
+
+-- Note: UNION JOIN (SQL:1999) not supported - deprecated in SQL:2003, conflicts with UNION set op
 
 -- Inner join
 SELECT * FROM t1 INNER JOIN t2 ON t1.id = t2.id;
@@ -1349,6 +1365,12 @@ SELECT * FROM t WHERE x BETWEEN SYMMETRIC 10 AND 1;
 SELECT * FROM t WHERE x BETWEEN ASYMMETRIC low AND high;
 SELECT * FROM t WHERE x NOT BETWEEN SYMMETRIC 1 AND 10;
 
+-- OVERLAPS predicate (SQL:1999) - datetime range overlap testing
+SELECT * FROM events WHERE ROW(start_date, end_date) OVERLAPS ROW(DATE '2024-01-01', DATE '2024-12-31');
+SELECT * FROM t WHERE ROW(d1, d2) OVERLAPS ROW(DATE '2024-01-01', INTERVAL '30' DAY);
+SELECT * FROM bookings WHERE ROW(check_in, check_out) OVERLAPS ROW(arrival, departure);
+SELECT * FROM t WHERE a OVERLAPS b;
+
 -- SET TRANSACTION statements
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
@@ -1481,6 +1503,13 @@ SELECT TREAT(obj AS hr.employee_type) FROM objects;
 SELECT * FROM entities WHERE TREAT(entity AS employee_type) IS NOT NULL;
 SELECT name, TREAT(entity AS person_type) AS typed_entity FROM entities;
 
+-- ===== SPECIFICTYPE (SQL:1999) =====
+
+-- Get most specific type of UDT value
+SELECT entity.SPECIFICTYPE FROM entities;
+SELECT TREAT(obj AS person_type).SPECIFICTYPE FROM objects;
+SELECT * FROM entities WHERE entity.SPECIFICTYPE = 'employee_type';
+
 -- ===== CREATE CAST =====
 
 -- Cast with function
@@ -1503,6 +1532,13 @@ CREATE CAST (CHAR(10) AS VARCHAR(100)) WITHOUT FUNCTION AS ASSIGNMENT;
 CREATE CAST (myschema.source_type AS myschema.target_type) WITH FUNCTION myschema.convert_func;
 CREATE CAST (hr.employee_type AS VARCHAR(500)) WITH FUNCTION hr.emp_to_string;
 CREATE CAST (INTEGER AS myschema.mytype) WITH FUNCTION myschema.int_to_mytype AS ASSIGNMENT;
+
+-- ===== DROP CAST (SQL:1999) =====
+
+DROP CAST (INTEGER AS VARCHAR(20));
+DROP CAST (VARCHAR(50) AS INTEGER) CASCADE;
+DROP CAST (NUMERIC AS FLOAT) RESTRICT;
+DROP CAST (myschema.source_type AS myschema.target_type) CASCADE;
 
 -- ============================================================================
 -- SQL:1999 COMPLETENESS FEATURES (Phase 5)

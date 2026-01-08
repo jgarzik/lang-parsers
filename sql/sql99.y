@@ -97,7 +97,7 @@ AstNode *parsed_ast = NULL;
 %token KW_ROUTINE KW_ROW KW_ROWS KW_ROW_NUMBER
 %token KW_SAVEPOINT KW_SCHEMA KW_SCOPE KW_SCROLL KW_SEARCH KW_SECOND KW_SECURITY KW_SELECT KW_SENSITIVE
 %token KW_SERIALIZABLE KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIGNAL KW_SIMILAR KW_SIMPLE KW_SIZE KW_SMALLINT
-%token KW_SOME KW_SPACE KW_SPECIFIC KW_SQL KW_SQLEXCEPTION KW_SQLSTATE KW_SQLWARNING KW_START KW_STATE KW_STATEMENT KW_SUBSTRING KW_SUM
+%token KW_SOME KW_SPACE KW_SPECIFIC KW_SPECIFICTYPE KW_SQL KW_SQLEXCEPTION KW_SQLSTATE KW_SQLWARNING KW_START KW_STATE KW_STATEMENT KW_SUBSTRING KW_SUM
 %token KW_SYMMETRIC KW_SYSTEM_USER
 %token KW_TABLE KW_TEMPORARY KW_THEN KW_TIES KW_TIME KW_TIMESTAMP KW_TIMEZONE_HOUR
 %token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TRANSLATION KW_TRANSLATE KW_TRANSFORM KW_TRANSFORMS KW_TREAT
@@ -149,7 +149,7 @@ AstNode *parsed_ast = NULL;
 %type <node> create_module_stmt drop_module_stmt module_routine
 %type <node> free_locator_stmt hold_locator_stmt
 %type <list> transform_group_list transform_element_list module_contents module_routine_list locator_ref_list
-%type <node> create_type_stmt attribute_def alter_type_stmt create_cast_stmt
+%type <node> create_type_stmt attribute_def alter_type_stmt create_cast_stmt drop_cast_stmt
 %type <node> create_assertion_stmt get_diagnostics_stmt diagnostics_item
 %type <sval> diagnostics_item_name
 %type <list> attribute_def_list diagnostics_item_list
@@ -288,6 +288,8 @@ stmt
     | alter_type_stmt
         { $$ = $1; }
     | create_cast_stmt
+        { $$ = $1; }
+    | drop_cast_stmt
         { $$ = $1; }
     | create_assertion_stmt
         { $$ = $1; }
@@ -747,6 +749,8 @@ table_primary
 joined_table
     : table_ref KW_CROSS KW_JOIN table_primary
         { $$ = ast_join(JOIN_CROSS, $1, $4, NULL); }
+    /* Note: UNION JOIN (SQL:1999) is not supported due to grammar conflict with
+       UNION set operations. UNION JOIN was deprecated in SQL:2003. */
     | table_ref join_type KW_JOIN table_ref join_condition
         { $$ = ast_join($2, $1, $4, $5); }
     | table_ref KW_JOIN table_ref join_condition
@@ -1065,6 +1069,9 @@ predicate
         { $$ = ast_match_pred($1, $5, true, MATCH_PARTIAL); }
     | bit_expr KW_MATCH KW_UNIQUE KW_FULL subquery
         { $$ = ast_match_pred($1, $5, true, MATCH_FULL); }
+    /* OVERLAPS predicate (SQL:1999) - for datetime overlap testing */
+    | bit_expr KW_OVERLAPS bit_expr
+        { $$ = ast_overlaps($1, $3); }
     | bit_expr
         { $$ = $1; }
     ;
@@ -1144,6 +1151,9 @@ simple_expr
         { $$ = ast_method_invocation($1, $3, NULL); free($3); }
     | simple_expr '.' identifier '(' expr_list ')'
         { $$ = ast_method_invocation($1, $3, $5); free($3); }
+    /* SPECIFICTYPE method for UDTs (SQL:1999) */
+    | simple_expr '.' KW_SPECIFICTYPE
+        { $$ = ast_specifictype($1); }
     /* Dereference operator: expr -> attr */
     | simple_expr ARROW identifier
         { $$ = ast_dereference_op($1, $3); free($3); }
@@ -1215,6 +1225,23 @@ column_ref
         {
             AstNode *obj = ast_column_ref(ast_list_single(ast_ident($1)));
             $$ = ast_method_invocation(obj, $3, $5);
+            free($1); free($3);
+        }
+    /* SPECIFICTYPE on identifier: entity.SPECIFICTYPE */
+    | identifier '.' KW_SPECIFICTYPE
+        {
+            AstNode *obj = ast_column_ref(ast_list_single(ast_ident($1)));
+            $$ = ast_specifictype(obj);
+            free($1);
+        }
+    /* SPECIFICTYPE on qualified name: table.column.SPECIFICTYPE */
+    | identifier '.' identifier '.' KW_SPECIFICTYPE
+        {
+            AstList *parts = ast_list_new();
+            ast_list_append(parts, ast_ident($1));
+            ast_list_append(parts, ast_ident($3));
+            AstNode *obj = ast_column_ref(parts);
+            $$ = ast_specifictype(obj);
             free($1); free($3);
         }
     ;
@@ -2294,6 +2321,15 @@ create_cast_stmt
         { $$ = ast_create_cast($4, $6, NULL, false); }
     | KW_CREATE KW_CAST '(' cast_type KW_AS cast_type ')' KW_WITHOUT KW_FUNCTION KW_AS KW_ASSIGNMENT
         { $$ = ast_create_cast($4, $6, NULL, true); }
+    ;
+
+drop_cast_stmt
+    : KW_DROP KW_CAST '(' cast_type KW_AS cast_type ')'
+        { $$ = ast_drop_cast($4, $6, false); }
+    | KW_DROP KW_CAST '(' cast_type KW_AS cast_type ')' KW_CASCADE
+        { $$ = ast_drop_cast($4, $6, true); }
+    | KW_DROP KW_CAST '(' cast_type KW_AS cast_type ')' KW_RESTRICT
+        { $$ = ast_drop_cast($4, $6, false); }
     ;
 
 create_assertion_stmt

@@ -276,6 +276,12 @@ AstNode *ast_treat(AstNode *expr, AstNode *target_type) {
     return n;
 }
 
+AstNode *ast_specifictype(AstNode *expr) {
+    AstNode *n = alloc_node(AST_SPECIFICTYPE);
+    n->data.specifictype.expr = expr;
+    return n;
+}
+
 /* ========== Object-Relational Constructors ========== */
 
 AstNode *ast_method_invocation(AstNode *object, const char *method_name, AstList *args) {
@@ -1098,6 +1104,14 @@ AstNode *ast_create_cast(AstNode *source_type, AstNode *target_type, AstNode *fu
     return n;
 }
 
+AstNode *ast_drop_cast(AstNode *source_type, AstNode *target_type, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_CAST);
+    n->data.drop_cast.source_type = source_type;
+    n->data.drop_cast.target_type = target_type;
+    n->data.drop_cast.cascade = cascade;
+    return n;
+}
+
 /* ========== Assertion Constructors ========== */
 
 AstNode *ast_create_assertion(AstNode *name, AstNode *check_expr) {
@@ -1768,6 +1782,7 @@ const char *ast_kind_name(AstKind kind) {
     case AST_IS_OF: return "IS_OF";
     case AST_IS_NOT_OF: return "IS_NOT_OF";
     case AST_TREAT: return "TREAT";
+    case AST_SPECIFICTYPE: return "SPECIFICTYPE";
     case AST_CASE_SIMPLE: return "CASE_SIMPLE";
     case AST_CASE_SEARCHED: return "CASE_SEARCHED";
     case AST_WHEN_CLAUSE: return "WHEN_CLAUSE";
@@ -1854,6 +1869,7 @@ const char *ast_kind_name(AstKind kind) {
     case AST_ALTER_TYPE: return "ALTER_TYPE";
     case AST_DROP_TYPE: return "DROP_TYPE";
     case AST_CREATE_CAST: return "CREATE_CAST";
+    case AST_DROP_CAST: return "DROP_CAST";
     case AST_CREATE_ASSERTION: return "CREATE_ASSERTION";
     case AST_DROP_ASSERTION: return "DROP_ASSERTION";
     case AST_MATCH_PRED: return "MATCH_PRED";
@@ -2203,6 +2219,11 @@ void ast_print(AstNode *node, int indent) {
         ast_print(node->data.treat.expr, indent + 2);
         print_indent(indent + 1); printf("AS:\n");
         ast_print(node->data.treat.target_type, indent + 2);
+        break;
+    case AST_SPECIFICTYPE:
+        printf("\n");
+        print_indent(indent + 1); printf("expr:\n");
+        ast_print(node->data.specifictype.expr, indent + 2);
         break;
     case AST_CASE_SIMPLE:
         printf("\n");
@@ -2683,6 +2704,13 @@ void ast_print(AstNode *node, int indent) {
         } else {
             print_indent(indent + 1); printf("WITHOUT FUNCTION\n");
         }
+        break;
+    case AST_DROP_CAST:
+        printf("%s\n", node->data.drop_cast.cascade ? " CASCADE" : "");
+        print_indent(indent + 1); printf("source:\n");
+        ast_print(node->data.drop_cast.source_type, indent + 2);
+        print_indent(indent + 1); printf("target:\n");
+        ast_print(node->data.drop_cast.target_type, indent + 2);
         break;
     case AST_CREATE_ASSERTION:
         printf("\n");
