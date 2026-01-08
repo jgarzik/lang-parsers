@@ -61,7 +61,7 @@ AstNode *parsed_ast = NULL;
 %token KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_AFTER KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
 %token KW_AS KW_ASC KW_ASENSITIVE KW_ASSERTION KW_ASSIGNMENT KW_ASYMMETRIC KW_AT KW_ATOMIC KW_ATTRIBUTE KW_AUTHORIZATION KW_AVG
 %token KW_BEFORE KW_BEGIN KW_BETWEEN KW_BIGINT KW_BINARY KW_BIT KW_BLOB
-%token KW_BIT_LENGTH KW_BOOLEAN KW_BOTH KW_BY
+%token KW_BIT_LENGTH KW_BOOLEAN KW_BOTH KW_BREADTH KW_BY
 %token KW_CALL KW_CARDINALITY KW_CASCADE KW_CASCADED KW_CASE KW_CAST KW_CATALOG KW_CHAIN KW_CHAR
 %token KW_CHARACTER KW_CHAR_LENGTH KW_CHECK KW_CLOB KW_CLOSE KW_COALESCE
 %token KW_COLLATE KW_COLUMN KW_COMMIT KW_COMMITTED KW_CONNECT KW_CONNECTION KW_CONSTRAINT KW_CONSTRAINTS KW_CONTAINS KW_CONTINUE
@@ -178,6 +178,8 @@ AstNode *parsed_ast = NULL;
 %type <sval> frame_units frame_exclusion window_func_name
 %type <node> privilege object_type grantee
 %type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
+%type <node> search_clause cycle_clause search_or_cycle_clause
+%type <sval> recursive_search_order
 %type <list> stmt_list select_list select_item_list from_list expr_list column_list
 %type <list> when_clause_list cte_list sort_spec_list grouping_list grouping_set_list
 %type <list> table_element_list constraint_list alter_action_list
@@ -368,8 +370,53 @@ cte_list
     ;
 
 cte
-    : identifier opt_column_list KW_AS '(' query_expr ')'
-        { $$ = ast_cte($1, $2, $5); free($1); }
+    : identifier opt_column_list KW_AS '(' query_expr ')' search_or_cycle_clause
+        {
+            if ($7 == NULL) {
+                $$ = ast_cte($1, $2, $5);
+            } else if ($7->kind == AST_SEARCH_CLAUSE) {
+                $$ = ast_cte_full($1, $2, $5, $7, NULL);
+            } else if ($7->kind == AST_CYCLE_CLAUSE) {
+                $$ = ast_cte_full($1, $2, $5, NULL, $7);
+            } else if ($7->kind == AST_CTE) {
+                /* Combined search and cycle stored in dummy CTE - extract them */
+                $$ = ast_cte_full($1, $2, $5, $7->data.cte.search_clause, $7->data.cte.cycle_clause);
+            } else {
+                $$ = ast_cte($1, $2, $5);
+            }
+            free($1);
+        }
+    ;
+
+search_or_cycle_clause
+    : /* empty */
+        { $$ = NULL; }
+    | search_clause
+        { $$ = $1; }
+    | cycle_clause
+        { $$ = $1; }
+    | search_clause cycle_clause
+        {
+            /* Both clauses present - wrap in dummy CTE to carry both */
+            $$ = ast_cte_full(NULL, NULL, NULL, $1, $2);
+        }
+    ;
+
+search_clause
+    : KW_SEARCH recursive_search_order KW_BY sort_spec_list KW_SET identifier
+        { $$ = ast_search_clause($2, $4, $6); free($6); }
+    ;
+
+recursive_search_order
+    : KW_DEPTH KW_FIRST
+        { $$ = "DEPTH FIRST"; }
+    | KW_BREADTH KW_FIRST
+        { $$ = "BREADTH FIRST"; }
+    ;
+
+cycle_clause
+    : KW_CYCLE identifier_list KW_SET identifier KW_TO scalar_expr KW_DEFAULT scalar_expr KW_USING identifier
+        { $$ = ast_cycle_clause($2, $4, $6, $8, $10); free($4); free($10); }
     ;
 
 opt_column_list
@@ -1011,6 +1058,8 @@ simple_expr
         { $$ = ast_ident("DEFAULT"); }
     | KW_VALUE
         { $$ = ast_ident("VALUE"); }
+    | KW_ROW '(' expr_list ')'
+        { $$ = ast_row($3); }
     ;
 
 /*

@@ -1566,4 +1566,134 @@ GET DIAGNOSTICS EXCEPTION 2 msg = MESSAGE_TEXT, detail = MESSAGE_LENGTH;
 -- Multiple diagnostic items
 GET DIAGNOSTICS cnt = ROW_COUNT, func = COMMAND_FUNCTION, more = MORE;
 
+-- ============================================================================
+-- ROW VALUE CONSTRUCTORS (SQL:1999)
+-- ============================================================================
+
+-- Explicit ROW constructor
+SELECT ROW(1, 'test', NULL);
+SELECT ROW(a, b, c) FROM t;
+SELECT ROW(1, 2, 3);
+
+-- Row comparison predicates (using ROW keyword)
+SELECT * FROM t WHERE ROW(a, b) = ROW(1, 2);
+SELECT * FROM t WHERE ROW(a, b, c) = ROW(1, 2, 3);
+SELECT * FROM t WHERE ROW(a, b) <> ROW(c, d);
+
+-- ============================================================================
+-- LATERAL DERIVED TABLES (SQL:1999)
+-- ============================================================================
+
+-- Basic LATERAL derived table
+SELECT * FROM t1, LATERAL (SELECT * FROM t2 WHERE t2.id = t1.id) AS lat;
+
+-- LATERAL with aggregation
+SELECT * FROM products p, LATERAL (SELECT AVG(price) AS avg_price FROM products WHERE category = p.category) AS stats;
+
+-- ============================================================================
+-- RECURSIVE CTEs WITH SEARCH/CYCLE (SQL:1999)
+-- ============================================================================
+
+-- Recursive CTE with SEARCH DEPTH FIRST
+WITH RECURSIVE org_tree AS (
+    SELECT id, name, manager_id, 0 AS level FROM employees WHERE manager_id IS NULL
+    UNION ALL
+    SELECT e.id, e.name, e.manager_id, t.level + 1 FROM employees e JOIN org_tree t ON e.manager_id = t.id
+) SEARCH DEPTH FIRST BY name SET seq
+SELECT * FROM org_tree ORDER BY seq;
+
+-- Recursive CTE with SEARCH BREADTH FIRST
+WITH RECURSIVE tree AS (
+    SELECT id, parent_id FROM nodes WHERE parent_id IS NULL
+    UNION ALL
+    SELECT n.id, n.parent_id FROM nodes n JOIN tree t ON n.parent_id = t.id
+) SEARCH BREADTH FIRST BY id SET ordering
+SELECT * FROM tree ORDER BY ordering;
+
+-- Recursive CTE with CYCLE detection
+WITH RECURSIVE parts AS (
+    SELECT part_id, name, 0 AS lvl FROM parts_list WHERE parent_id IS NULL
+    UNION ALL
+    SELECT p.part_id, p.name, r.lvl + 1 FROM parts_list p JOIN parts r ON p.parent_id = r.part_id
+) CYCLE part_id SET is_cycle TO TRUE DEFAULT FALSE USING path
+SELECT * FROM parts WHERE NOT is_cycle;
+
+-- Recursive CTE with both SEARCH and CYCLE
+WITH RECURSIVE graph AS (
+    SELECT node_id, 1 AS lvl FROM graph_nodes WHERE is_root = TRUE
+    UNION ALL
+    SELECT e.target_id, g.lvl + 1 FROM edges e JOIN graph g ON e.source_id = g.node_id
+) SEARCH DEPTH FIRST BY node_id SET seq CYCLE node_id SET is_cycle TO 1 DEFAULT 0 USING path_col
+SELECT * FROM graph;
+
+-- Multiple CTEs with SEARCH
+WITH RECURSIVE
+    cte1 AS (
+        SELECT 1 AS n UNION ALL SELECT n + 1 FROM cte1 WHERE n < 10
+    ) SEARCH DEPTH FIRST BY n SET s1,
+    cte2 AS (
+        SELECT * FROM cte1
+    )
+SELECT * FROM cte2;
+
+-- ============================================================================
+-- CORRELATED SUBQUERIES
+-- ============================================================================
+
+-- Correlated scalar subquery in SELECT
+SELECT a, (SELECT MAX(b) FROM t2 WHERE t2.id = t1.id) AS max_b FROM t1;
+
+-- Correlated scalar subquery with multiple conditions
+SELECT name, (SELECT COUNT(*) FROM orders WHERE orders.customer_id = customers.id AND orders.status = 'complete') AS order_count FROM customers;
+
+-- Correlated EXISTS
+SELECT * FROM t1 WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.fk = t1.pk);
+
+-- Correlated NOT EXISTS
+SELECT * FROM t1 WHERE NOT EXISTS (SELECT 1 FROM t2 WHERE t2.fk = t1.pk);
+
+-- Correlated IN subquery
+SELECT * FROM t1 WHERE a IN (SELECT b FROM t2 WHERE t2.category = t1.category);
+
+-- Correlated comparison
+SELECT * FROM employees e WHERE salary > (SELECT AVG(salary) FROM employees WHERE department = e.department);
+
+-- ============================================================================
+-- BLOCK COMMENTS
+-- ============================================================================
+
+/* Single-line block comment */
+SELECT 1;
+
+/* Multi-line
+   block
+   comment */
+SELECT 2;
+
+SELECT /* inline comment */ 3;
+
+SELECT 1 /* mid-expression */ + 2;
+
+-- ============================================================================
+-- COMPLEX UPDATE/DELETE WITH SUBQUERIES
+-- ============================================================================
+
+-- UPDATE with scalar subquery in SET
+UPDATE t1 SET x = (SELECT MAX(y) FROM t2 WHERE t2.id = t1.id);
+
+-- UPDATE with subquery in WHERE
+UPDATE t1 SET status = 'updated' WHERE id IN (SELECT ref_id FROM t2 WHERE flag = TRUE);
+
+-- UPDATE with correlated subquery in WHERE
+UPDATE t1 SET status = 'updated' WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.fk = t1.id);
+
+-- DELETE with IN subquery
+DELETE FROM t1 WHERE id IN (SELECT id FROM t2 WHERE status = 'inactive');
+
+-- DELETE with EXISTS
+DELETE FROM t1 WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.fk = t1.pk AND t2.expired = TRUE);
+
+-- DELETE with NOT EXISTS
+DELETE FROM orphans WHERE NOT EXISTS (SELECT 1 FROM parents WHERE parents.id = orphans.parent_id);
+
 -- End of megatest

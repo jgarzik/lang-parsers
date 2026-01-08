@@ -60,6 +60,7 @@ static const Keyword keywords[] = {
     {"BLOB", KW_BLOB},
     {"BOOLEAN", KW_BOOLEAN},
     {"BOTH", KW_BOTH},
+    {"BREADTH", KW_BREADTH},
     {"BY", KW_BY},
     {"CALL", KW_CALL},
     {"CARDINALITY", KW_CARDINALITY},

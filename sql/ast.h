@@ -183,6 +183,7 @@ typedef enum {
     AST_WHERE, AST_GROUP_BY, AST_GROUPING_ELEM, AST_HAVING,
     AST_ORDER_BY, AST_SORT_SPEC,
     AST_WITH, AST_CTE,
+    AST_SEARCH_CLAUSE, AST_CYCLE_CLAUSE,
 
     /* Set operations */
     AST_SET_OP,
@@ -424,7 +425,13 @@ struct AstNode {
         struct { bool is_recursive; AstList *ctes; } with_clause;
 
         /* Common table expression */
-        struct { char *name; AstList *column_names; AstNode *query; } cte;
+        struct { char *name; AstList *column_names; AstNode *query; AstNode *search_clause; AstNode *cycle_clause; } cte;
+
+        /* SEARCH clause for recursive CTEs */
+        struct { char *order; AstList *sort_list; char *seq_col; } search_clause;
+
+        /* CYCLE clause for recursive CTEs */
+        struct { AstList *columns; char *mark_col; AstNode *mark_val; AstNode *default_val; char *path_col; } cycle_clause;
 
         /* Set operation (UNION, INTERSECT, EXCEPT) */
         struct { SetOpType op_type; bool is_all; bool is_corresponding; AstList *corresponding_columns; AstNode *left; AstNode *right; } set_op;
@@ -916,6 +923,9 @@ AstNode *ast_order_by(AstList *specs);
 AstNode *ast_sort_spec(AstNode *expr, bool is_desc, bool nulls_first, bool nulls_last);
 AstNode *ast_with(bool is_recursive, AstList *ctes);
 AstNode *ast_cte(const char *name, AstList *column_names, AstNode *query);
+AstNode *ast_cte_full(const char *name, AstList *column_names, AstNode *query, AstNode *search_clause, AstNode *cycle_clause);
+AstNode *ast_search_clause(const char *order, AstList *sort_list, const char *seq_col);
+AstNode *ast_cycle_clause(AstList *columns, const char *mark_col, AstNode *mark_val, AstNode *default_val, const char *path_col);
 AstNode *ast_set_op(SetOpType op_type, bool is_all, bool is_corresponding, AstList *corresponding_columns, AstNode *left, AstNode *right);
 AstNode *ast_values(AstList *rows);
 AstNode *ast_row(AstList *exprs);

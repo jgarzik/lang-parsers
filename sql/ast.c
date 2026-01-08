@@ -566,6 +566,36 @@ AstNode *ast_cte(const char *name, AstList *column_names, AstNode *query) {
     n->data.cte.name = dup_str(name);
     n->data.cte.column_names = column_names;
     n->data.cte.query = query;
+    n->data.cte.search_clause = NULL;
+    n->data.cte.cycle_clause = NULL;
+    return n;
+}
+
+AstNode *ast_cte_full(const char *name, AstList *column_names, AstNode *query, AstNode *search_clause, AstNode *cycle_clause) {
+    AstNode *n = alloc_node(AST_CTE);
+    n->data.cte.name = dup_str(name);
+    n->data.cte.column_names = column_names;
+    n->data.cte.query = query;
+    n->data.cte.search_clause = search_clause;
+    n->data.cte.cycle_clause = cycle_clause;
+    return n;
+}
+
+AstNode *ast_search_clause(const char *order, AstList *sort_list, const char *seq_col) {
+    AstNode *n = alloc_node(AST_SEARCH_CLAUSE);
+    n->data.search_clause.order = dup_str(order);
+    n->data.search_clause.sort_list = sort_list;
+    n->data.search_clause.seq_col = dup_str(seq_col);
+    return n;
+}
+
+AstNode *ast_cycle_clause(AstList *columns, const char *mark_col, AstNode *mark_val, AstNode *default_val, const char *path_col) {
+    AstNode *n = alloc_node(AST_CYCLE_CLAUSE);
+    n->data.cycle_clause.columns = columns;
+    n->data.cycle_clause.mark_col = dup_str(mark_col);
+    n->data.cycle_clause.mark_val = mark_val;
+    n->data.cycle_clause.default_val = default_val;
+    n->data.cycle_clause.path_col = dup_str(path_col);
     return n;
 }
 
