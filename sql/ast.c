@@ -811,6 +811,49 @@ AstNode *ast_close_cursor(const char *name) {
     return n;
 }
 
+/* ========== GRANT/REVOKE Constructors ========== */
+
+AstNode *ast_grant(AstList *privileges, AstNode *object_type, AstNode *object_name, AstList *grantees, bool with_grant_option) {
+    AstNode *n = alloc_node(AST_GRANT);
+    n->data.grant.privileges = privileges;
+    n->data.grant.object_type = object_type;
+    n->data.grant.object_name = object_name;
+    n->data.grant.grantees = grantees;
+    n->data.grant.with_grant_option = with_grant_option;
+    return n;
+}
+
+AstNode *ast_revoke(bool grant_option_for, AstList *privileges, AstNode *object_type, AstNode *object_name, AstList *grantees, bool cascade) {
+    AstNode *n = alloc_node(AST_REVOKE);
+    n->data.revoke.grant_option_for = grant_option_for;
+    n->data.revoke.privileges = privileges;
+    n->data.revoke.object_type = object_type;
+    n->data.revoke.object_name = object_name;
+    n->data.revoke.grantees = grantees;
+    n->data.revoke.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_privilege(const char *priv_type, AstList *columns) {
+    AstNode *n = alloc_node(AST_PRIVILEGE);
+    n->data.privilege.priv_type = priv_type;
+    n->data.privilege.columns = columns;
+    return n;
+}
+
+AstNode *ast_create_role(const char *name, bool with_admin) {
+    AstNode *n = alloc_node(AST_CREATE_ROLE);
+    n->data.create_role.name = strdup(name);
+    n->data.create_role.with_admin = with_admin;
+    return n;
+}
+
+AstNode *ast_drop_role(const char *name) {
+    AstNode *n = alloc_node(AST_DROP_ROLE);
+    n->data.drop_role.name = strdup(name);
+    return n;
+}
+
 /* ========== Transaction Constructors ========== */
 
 AstNode *ast_commit(bool and_chain) {
@@ -977,6 +1020,11 @@ const char *ast_kind_name(AstKind kind) {
     case AST_OPEN_CURSOR: return "OPEN_CURSOR";
     case AST_FETCH: return "FETCH";
     case AST_CLOSE_CURSOR: return "CLOSE_CURSOR";
+    case AST_GRANT: return "GRANT";
+    case AST_REVOKE: return "REVOKE";
+    case AST_PRIVILEGE: return "PRIVILEGE";
+    case AST_CREATE_ROLE: return "CREATE_ROLE";
+    case AST_DROP_ROLE: return "DROP_ROLE";
     case AST_COMMIT: return "COMMIT";
     case AST_ROLLBACK: return "ROLLBACK";
     case AST_SAVEPOINT: return "SAVEPOINT";
@@ -1578,6 +1626,42 @@ void ast_print(AstNode *node, int indent) {
         break;
     case AST_CLOSE_CURSOR:
         printf(": %s\n", node->data.close_cursor.name);
+        break;
+    case AST_GRANT:
+        printf("%s\n", node->data.grant.with_grant_option ? " WITH GRANT OPTION" : "");
+        if (node->data.grant.privileges)
+            print_list(node->data.grant.privileges, indent + 1);
+        if (node->data.grant.object_type)
+            ast_print(node->data.grant.object_type, indent + 1);
+        if (node->data.grant.object_name)
+            ast_print(node->data.grant.object_name, indent + 1);
+        if (node->data.grant.grantees)
+            print_list(node->data.grant.grantees, indent + 1);
+        break;
+    case AST_REVOKE:
+        printf("%s%s\n",
+               node->data.revoke.grant_option_for ? " GRANT OPTION FOR" : "",
+               node->data.revoke.cascade ? " CASCADE" : "");
+        if (node->data.revoke.privileges)
+            print_list(node->data.revoke.privileges, indent + 1);
+        if (node->data.revoke.object_type)
+            ast_print(node->data.revoke.object_type, indent + 1);
+        if (node->data.revoke.object_name)
+            ast_print(node->data.revoke.object_name, indent + 1);
+        if (node->data.revoke.grantees)
+            print_list(node->data.revoke.grantees, indent + 1);
+        break;
+    case AST_PRIVILEGE:
+        printf(": %s\n", node->data.privilege.priv_type ? node->data.privilege.priv_type : "ALL");
+        if (node->data.privilege.columns)
+            print_list(node->data.privilege.columns, indent + 1);
+        break;
+    case AST_CREATE_ROLE:
+        printf(": %s%s\n", node->data.create_role.name,
+               node->data.create_role.with_admin ? " WITH ADMIN" : "");
+        break;
+    case AST_DROP_ROLE:
+        printf(": %s\n", node->data.drop_role.name);
         break;
     case AST_COMMIT:
         printf("%s\n", node->data.commit.and_chain ? " AND CHAIN" : "");

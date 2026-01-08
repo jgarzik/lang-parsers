@@ -55,7 +55,7 @@ AstNode *parsed_ast = NULL;
 %token NE LE GE CONCAT DOUBLE_COLON DOUBLE_PERIOD
 
 /* Keywords */
-%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
+%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
 %token KW_AS KW_ASC KW_ASENSITIVE KW_AT KW_AUTHORIZATION KW_AVG
 %token KW_BEFORE KW_BEGIN KW_BETWEEN KW_BIGINT KW_BINARY KW_BIT KW_BLOB
 %token KW_BOOLEAN KW_BOTH KW_BY
@@ -86,7 +86,7 @@ AstNode *parsed_ast = NULL;
 %token KW_NOCYCLE KW_NONE KW_NOT KW_NULL KW_NULLIF KW_NULLS KW_NUMERIC
 %token KW_OCTET_LENGTH KW_OF KW_OLD KW_ON KW_ONLY KW_OPEN KW_OPTION KW_OR
 %token KW_ORDER KW_OUT KW_OUTER KW_OVERLAPS
-%token KW_PARTIAL KW_POSITION KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PROCEDURE
+%token KW_PARTIAL KW_POSITION KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PRIVILEGES KW_PROCEDURE KW_PUBLIC
 %token KW_READ KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
 %token KW_RELATIVE KW_RELEASE KW_RENAME KW_REPEAT KW_RESTART KW_RESTRICT KW_RESULT KW_RETURN
 %token KW_RETURNS KW_REVOKE KW_RIGHT KW_ROLE KW_ROLLBACK KW_ROLLUP
@@ -99,7 +99,7 @@ AstNode *parsed_ast = NULL;
 %token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TREAT
 %token KW_TRIGGER KW_TRIM KW_TRUE
 %token KW_UNDER KW_UNION KW_UNIQUE KW_UNKNOWN KW_UNNEST KW_UPDATE KW_UPPER
-%token KW_USER KW_USING
+%token KW_USAGE KW_USER KW_USING
 %token KW_VALUE KW_VALUES KW_VARCHAR KW_VARYING KW_VIEW
 %token KW_WHEN KW_WHENEVER KW_WHERE KW_WHILE KW_WITH KW_WITHIN KW_WITHOUT
 %token KW_WORK KW_WRITE
@@ -143,11 +143,14 @@ AstNode *parsed_ast = NULL;
 %type <node> references_clause default_clause
 %type <node> commit_stmt rollback_stmt savepoint_stmt
 %type <node> declare_cursor_stmt open_cursor_stmt fetch_stmt close_cursor_stmt
+%type <node> grant_stmt revoke_stmt create_role_stmt drop_role_stmt
+%type <node> privilege object_type grantee
 %type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
 %type <list> stmt_list select_list select_item_list from_list expr_list column_list
 %type <list> when_clause_list cte_list sort_spec_list grouping_list grouping_set_list
 %type <list> table_element_list constraint_list alter_action_list
 %type <list> set_clause_list row_list identifier_list opt_column_list
+%type <list> privilege_list grantee_list
 %type <sval> identifier opt_alias
 %type <jtype> join_type outer_join_type
 %type <setop> set_op
@@ -212,6 +215,14 @@ stmt
     | fetch_stmt
         { $$ = $1; }
     | close_cursor_stmt
+        { $$ = $1; }
+    | grant_stmt
+        { $$ = $1; }
+    | revoke_stmt
+        { $$ = $1; }
+    | create_role_stmt
+        { $$ = $1; }
+    | drop_role_stmt
         { $$ = $1; }
     | commit_stmt
         { $$ = $1; }
@@ -893,6 +904,10 @@ identifier
         { $$ = $1; }
     | DELIMITED_IDENTIFIER
         { $$ = $1; }
+    | KW_ADMIN
+        { $$ = strdup("ADMIN"); }
+    | KW_PUBLIC
+        { $$ = strdup("PUBLIC"); }
     ;
 
 identifier_list
@@ -1516,6 +1531,115 @@ fetch_stmt
 close_cursor_stmt
     : KW_CLOSE identifier
         { $$ = ast_close_cursor($2); free($2); }
+    ;
+
+/* ========== GRANT/REVOKE Statements ========== */
+
+grant_stmt
+    : KW_GRANT privilege_list KW_ON object_type table_name KW_TO grantee_list
+        { $$ = ast_grant($2, $4, $5, $7, false); }
+    | KW_GRANT privilege_list KW_ON object_type table_name KW_TO grantee_list KW_WITH KW_GRANT KW_OPTION
+        { $$ = ast_grant($2, $4, $5, $7, true); }
+    | KW_GRANT privilege_list KW_ON table_name KW_TO grantee_list
+        { $$ = ast_grant($2, ast_ident("TABLE"), $4, $6, false); }
+    | KW_GRANT privilege_list KW_ON table_name KW_TO grantee_list KW_WITH KW_GRANT KW_OPTION
+        { $$ = ast_grant($2, ast_ident("TABLE"), $4, $6, true); }
+    ;
+
+revoke_stmt
+    : KW_REVOKE privilege_list KW_ON object_type table_name KW_FROM grantee_list
+        { $$ = ast_revoke(false, $2, $4, $5, $7, false); }
+    | KW_REVOKE privilege_list KW_ON object_type table_name KW_FROM grantee_list KW_CASCADE
+        { $$ = ast_revoke(false, $2, $4, $5, $7, true); }
+    | KW_REVOKE privilege_list KW_ON object_type table_name KW_FROM grantee_list KW_RESTRICT
+        { $$ = ast_revoke(false, $2, $4, $5, $7, false); }
+    | KW_REVOKE privilege_list KW_ON table_name KW_FROM grantee_list
+        { $$ = ast_revoke(false, $2, ast_ident("TABLE"), $4, $6, false); }
+    | KW_REVOKE privilege_list KW_ON table_name KW_FROM grantee_list KW_CASCADE
+        { $$ = ast_revoke(false, $2, ast_ident("TABLE"), $4, $6, true); }
+    | KW_REVOKE privilege_list KW_ON table_name KW_FROM grantee_list KW_RESTRICT
+        { $$ = ast_revoke(false, $2, ast_ident("TABLE"), $4, $6, false); }
+    | KW_REVOKE KW_GRANT KW_OPTION KW_FOR privilege_list KW_ON object_type table_name KW_FROM grantee_list
+        { $$ = ast_revoke(true, $5, $7, $8, $10, false); }
+    | KW_REVOKE KW_GRANT KW_OPTION KW_FOR privilege_list KW_ON table_name KW_FROM grantee_list
+        { $$ = ast_revoke(true, $5, ast_ident("TABLE"), $7, $9, false); }
+    ;
+
+privilege_list
+    : KW_ALL KW_PRIVILEGES
+        { $$ = ast_list_single(ast_privilege("ALL PRIVILEGES", NULL)); }
+    | KW_ALL
+        { $$ = ast_list_single(ast_privilege("ALL", NULL)); }
+    | privilege
+        { $$ = ast_list_single($1); }
+    | privilege_list ',' privilege
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+privilege
+    : KW_SELECT
+        { $$ = ast_privilege("SELECT", NULL); }
+    | KW_SELECT '(' identifier_list ')'
+        { $$ = ast_privilege("SELECT", $3); }
+    | KW_INSERT
+        { $$ = ast_privilege("INSERT", NULL); }
+    | KW_INSERT '(' identifier_list ')'
+        { $$ = ast_privilege("INSERT", $3); }
+    | KW_UPDATE
+        { $$ = ast_privilege("UPDATE", NULL); }
+    | KW_UPDATE '(' identifier_list ')'
+        { $$ = ast_privilege("UPDATE", $3); }
+    | KW_DELETE
+        { $$ = ast_privilege("DELETE", NULL); }
+    | KW_REFERENCES
+        { $$ = ast_privilege("REFERENCES", NULL); }
+    | KW_REFERENCES '(' identifier_list ')'
+        { $$ = ast_privilege("REFERENCES", $3); }
+    | KW_USAGE
+        { $$ = ast_privilege("USAGE", NULL); }
+    | KW_TRIGGER
+        { $$ = ast_privilege("TRIGGER", NULL); }
+    | KW_EXECUTE
+        { $$ = ast_privilege("EXECUTE", NULL); }
+    ;
+
+object_type
+    : KW_TABLE
+        { $$ = ast_ident("TABLE"); }
+    | KW_DOMAIN
+        { $$ = ast_ident("DOMAIN"); }
+    | KW_FUNCTION
+        { $$ = ast_ident("FUNCTION"); }
+    | KW_PROCEDURE
+        { $$ = ast_ident("PROCEDURE"); }
+    | KW_SCHEMA
+        { $$ = ast_ident("SCHEMA"); }
+    ;
+
+grantee_list
+    : grantee
+        { $$ = ast_list_single($1); }
+    | grantee_list ',' grantee
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+grantee
+    : identifier
+        { $$ = ast_ident($1); free($1); }
+    ;
+
+/* ========== Role Statements ========== */
+
+create_role_stmt
+    : KW_CREATE KW_ROLE identifier
+        { $$ = ast_create_role($3, false); free($3); }
+    | KW_CREATE KW_ROLE identifier KW_WITH KW_ADMIN KW_OPTION
+        { $$ = ast_create_role($3, true); free($3); }
+    ;
+
+drop_role_stmt
+    : KW_DROP KW_ROLE identifier
+        { $$ = ast_drop_role($3); free($3); }
     ;
 
 %%

@@ -838,4 +838,81 @@ CLOSE emp_cursor;
 CLOSE dept_cursor;
 CLOSE scroll_cur;
 
+-- ========================================
+-- GRANT/REVOKE STATEMENTS
+-- ========================================
+
+-- Basic GRANT on table
+GRANT SELECT ON employees TO hr_user;
+GRANT INSERT ON employees TO hr_user;
+GRANT UPDATE ON employees TO hr_user;
+GRANT DELETE ON employees TO admin;
+GRANT REFERENCES ON employees TO app_user;
+
+-- Multiple privileges
+GRANT SELECT, INSERT ON employees TO app_user;
+GRANT SELECT, INSERT, UPDATE, DELETE ON payroll TO admin;
+
+-- All privileges
+GRANT ALL ON employees TO superuser;
+GRANT ALL PRIVILEGES ON employees TO dba;
+
+-- Column-specific privileges
+GRANT SELECT (name, salary) ON employees TO analyst;
+GRANT UPDATE (salary, bonus) ON employees TO manager;
+GRANT INSERT (name, department) ON employees TO hr_user;
+GRANT REFERENCES (id) ON employees TO foreign_app;
+
+-- GRANT to multiple grantees
+GRANT SELECT ON employees TO user1, user2, user3;
+GRANT SELECT, INSERT ON employees TO hr_user, hr_admin;
+
+-- GRANT to PUBLIC
+GRANT SELECT ON public_info TO PUBLIC;
+
+-- GRANT WITH GRANT OPTION
+GRANT SELECT ON employees TO admin WITH GRANT OPTION;
+GRANT SELECT, UPDATE ON employees TO manager WITH GRANT OPTION;
+GRANT ALL ON employees TO dba WITH GRANT OPTION;
+
+-- GRANT on specific object types
+GRANT SELECT ON TABLE employees TO analyst;
+GRANT USAGE ON DOMAIN positive_int TO app_user;
+GRANT EXECUTE ON FUNCTION calc_bonus TO hr_user;
+GRANT EXECUTE ON PROCEDURE update_salary TO hr_admin;
+GRANT USAGE ON SCHEMA hr TO hr_user;
+
+-- REVOKE statements
+REVOKE SELECT ON employees FROM temp_user;
+REVOKE INSERT, UPDATE ON employees FROM contractor;
+REVOKE ALL ON payroll FROM former_employee;
+
+-- REVOKE with CASCADE/RESTRICT
+REVOKE SELECT ON employees FROM user1 CASCADE;
+REVOKE UPDATE ON employees FROM user2 RESTRICT;
+
+-- REVOKE GRANT OPTION FOR
+REVOKE GRANT OPTION FOR SELECT ON employees FROM manager;
+REVOKE GRANT OPTION FOR ALL ON employees FROM admin;
+
+-- REVOKE on object types
+REVOKE SELECT ON TABLE employees FROM temp_user;
+REVOKE EXECUTE ON FUNCTION calc_bonus FROM contractor;
+
+-- ========================================
+-- ROLE MANAGEMENT
+-- ========================================
+
+-- Create roles
+CREATE ROLE hr_admin;
+CREATE ROLE readonly_user;
+CREATE ROLE app_service;
+
+-- Create role with admin option
+CREATE ROLE superadmin WITH ADMIN OPTION;
+
+-- Drop roles
+DROP ROLE temp_role;
+DROP ROLE old_admin;
+
 -- End of megatest

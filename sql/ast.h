@@ -192,6 +192,9 @@ typedef enum {
     /* Cursor statements */
     AST_DECLARE_CURSOR, AST_OPEN_CURSOR, AST_FETCH, AST_CLOSE_CURSOR,
 
+    /* GRANT/REVOKE */
+    AST_GRANT, AST_REVOKE, AST_PRIVILEGE, AST_CREATE_ROLE, AST_DROP_ROLE,
+
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
@@ -439,6 +442,34 @@ struct AstNode {
         } fetch;
         struct { char *name; } close_cursor;
 
+        /* GRANT/REVOKE */
+        struct {
+            AstList *privileges;
+            AstNode *object_type;
+            AstNode *object_name;
+            AstList *grantees;
+            bool with_grant_option;
+        } grant;
+        struct {
+            bool grant_option_for;
+            AstList *privileges;
+            AstNode *object_type;
+            AstNode *object_name;
+            AstList *grantees;
+            bool cascade;
+        } revoke;
+        struct {
+            const char *priv_type;
+            AstList *columns;
+        } privilege;
+        struct {
+            char *name;
+            bool with_admin;
+        } create_role;
+        struct {
+            char *name;
+        } drop_role;
+
         /* Transaction statements */
         struct { char *savepoint_name; } savepoint;
         struct { bool and_chain; } commit;
@@ -594,6 +625,13 @@ AstNode *ast_declare_cursor(const char *name, AstNode *query, bool is_scroll, bo
 AstNode *ast_open_cursor(const char *name);
 AstNode *ast_fetch(const char *cursor_name, const char *orientation, AstNode *offset, AstList *targets);
 AstNode *ast_close_cursor(const char *name);
+
+/* GRANT/REVOKE */
+AstNode *ast_grant(AstList *privileges, AstNode *object_type, AstNode *object_name, AstList *grantees, bool with_grant_option);
+AstNode *ast_revoke(bool grant_option_for, AstList *privileges, AstNode *object_type, AstNode *object_name, AstList *grantees, bool cascade);
+AstNode *ast_privilege(const char *priv_type, AstList *columns);
+AstNode *ast_create_role(const char *name, bool with_admin);
+AstNode *ast_drop_role(const char *name);
 
 /* ========== Transaction Constructors ========== */
 
