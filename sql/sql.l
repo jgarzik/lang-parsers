@@ -308,6 +308,8 @@ static int check_keyword_or_ident(const char *text) {
 
 %}
 
+%option noinput nounput
+
 %x STRING_LIT DELIM_IDENT SINGLE_COMMENT BLOCK_COMMENT
 
 DIGIT       [0-9]

@@ -107,14 +107,19 @@ AstNode *parsed_ast = NULL;
 %token KW_ZONE
 
 /* Precedence (lowest to highest) */
-/* SUBQUERY_PREC is below parentheses - allows '(' expr ')' to win over subquery */
+/* EMPTY_CLAUSE_PREC - for resolving empty optional clause chains */
+%left EMPTY_CLAUSE_PREC
+/* SUBQUERY_PREC / PREFER_PARENS - below parentheses so parser prefers shifting '(' */
 %left SUBQUERY_PREC
 %left '(' ')'
 %left KW_OR
 %left KW_AND
 %right KW_NOT
 %nonassoc KW_IS
-%nonassoc KW_BETWEEN KW_IN KW_LIKE KW_SIMILAR
+/* ESCAPE has higher precedence than LIKE/SIMILAR so it binds tightly */
+%nonassoc KW_LIKE KW_SIMILAR
+%nonassoc KW_ESCAPE
+%nonassoc KW_BETWEEN KW_IN
 %nonassoc '=' NE '<' '>' LE GE
 %left CONCAT
 %left '+' '-'
@@ -126,7 +131,7 @@ AstNode *parsed_ast = NULL;
 %type <node> simple_table select_stmt table_expr from_clause where_clause
 %type <node> group_by_clause having_clause order_by_clause with_clause
 %type <node> table_ref table_primary joined_table join_condition
-%type <node> scalar_expr value_primary
+%type <node> scalar_expr bool_pri predicate bit_expr simple_expr
 %type <node> select_item column_ref qualified_name table_name
 %type <node> case_expr case_simple case_searched when_clause
 %type <node> func_expr aggregate_expr cast_expr
@@ -196,8 +201,6 @@ stmt
         { $$ = $1; }
     | savepoint_stmt
         { $$ = $1; }
-    | /* empty */
-        { $$ = ast_empty_stmt(); }
     ;
 
 /* ========== Query Expression ========== */
@@ -277,8 +280,6 @@ query_term
 query_primary
     : simple_table
         { $$ = $1; }
-    | '(' query_expr ')'
-        { $$ = $2; }
     ;
 
 simple_table
@@ -376,26 +377,43 @@ opt_alias
         { $$ = NULL; }
     ;
 
+/*
+ * table_expr - FROM clause with optional WHERE, GROUP BY, HAVING
+ * Uses explicit enumeration to avoid conflicts from empty alternatives.
+ * Order matters: longest rules first.
+ */
 table_expr
-    : from_clause where_clause group_by_clause having_clause
+    : from_clause KW_WHERE scalar_expr KW_GROUP KW_BY grouping_list KW_HAVING scalar_expr
         {
-            AstNode *n = ast_select(false, false, NULL, $1, $2, $3, $4);
-            $$ = n;
+            $$ = ast_select(false, false, NULL, $1, ast_where($3), ast_group_by($6), ast_having($8));
         }
-    | from_clause where_clause group_by_clause
+    | from_clause KW_WHERE scalar_expr KW_GROUP KW_BY grouping_list
         {
-            AstNode *n = ast_select(false, false, NULL, $1, $2, $3, NULL);
-            $$ = n;
+            $$ = ast_select(false, false, NULL, $1, ast_where($3), ast_group_by($6), NULL);
         }
-    | from_clause where_clause
+    | from_clause KW_WHERE scalar_expr KW_HAVING scalar_expr
         {
-            AstNode *n = ast_select(false, false, NULL, $1, $2, NULL, NULL);
-            $$ = n;
+            $$ = ast_select(false, false, NULL, $1, ast_where($3), NULL, ast_having($5));
+        }
+    | from_clause KW_WHERE scalar_expr
+        {
+            $$ = ast_select(false, false, NULL, $1, ast_where($3), NULL, NULL);
+        }
+    | from_clause KW_GROUP KW_BY grouping_list KW_HAVING scalar_expr
+        {
+            $$ = ast_select(false, false, NULL, $1, NULL, ast_group_by($4), ast_having($6));
+        }
+    | from_clause KW_GROUP KW_BY grouping_list
+        {
+            $$ = ast_select(false, false, NULL, $1, NULL, ast_group_by($4), NULL);
+        }
+    | from_clause KW_HAVING scalar_expr
+        {
+            $$ = ast_select(false, false, NULL, $1, NULL, NULL, ast_having($3));
         }
     | from_clause
         {
-            AstNode *n = ast_select(false, false, NULL, $1, NULL, NULL, NULL);
-            $$ = n;
+            $$ = ast_select(false, false, NULL, $1, NULL, NULL, NULL);
         }
     ;
 
@@ -586,146 +604,158 @@ nulls_option
 /* ========== Expressions ========== */
 
 /*
- * Unified expression hierarchy following MySQL's approach.
- * All operators (AND, OR, NOT, comparisons, arithmetic) are handled by scalar_expr.
- * Parentheses are resolved via precedence: '(' expr ')' wins over subquery.
+ * Expression hierarchy following MySQL's layered approach:
+ *   scalar_expr  (AND, OR, NOT - boolean connectives)
+ *     → bool_pri   (IS NULL/TRUE/FALSE, comparisons, quantified comparisons)
+ *       → predicate  (BETWEEN, IN, LIKE, SIMILAR, EXISTS, UNIQUE)
+ *         → bit_expr   (arithmetic operators, concatenation)
+ *           → simple_expr (literals, columns, functions, parens, subquery)
  *
- * Key insight from MySQL: SUBQUERY_PREC < '(' ')' precedence
- * This allows (NOT a) to parse as parenthesized expr, not attempted subquery.
+ * Key insight: BETWEEN/IN/LIKE are at predicate level, separate from AND/OR.
+ * This naturally resolves "a BETWEEN b AND c AND d" - the second AND is boolean.
  */
 
 scalar_expr
-    /* Boolean operators (lowest precedence) */
     : scalar_expr KW_OR scalar_expr
         { $$ = ast_binop(OP_OR, $1, $3); }
     | scalar_expr KW_AND scalar_expr
         { $$ = ast_binop(OP_AND, $1, $3); }
     | KW_NOT scalar_expr
         { $$ = ast_unaryop(OP_NOT, $2); }
-    /* IS tests */
-    | scalar_expr KW_IS KW_NULL
+    | bool_pri
+        { $$ = $1; }
+    ;
+
+bool_pri
+    : bool_pri KW_IS KW_NULL
         { $$ = ast_is_null($1, false); }
-    | scalar_expr KW_IS KW_NOT KW_NULL
+    | bool_pri KW_IS KW_NOT KW_NULL
         { $$ = ast_is_null($1, true); }
-    | scalar_expr KW_IS KW_TRUE
+    | bool_pri KW_IS KW_TRUE
         { $$ = ast_is_bool($1, AST_IS_TRUE); }
-    | scalar_expr KW_IS KW_NOT KW_TRUE
+    | bool_pri KW_IS KW_NOT KW_TRUE
         { $$ = ast_is_bool($1, AST_IS_NOT_TRUE); }
-    | scalar_expr KW_IS KW_FALSE
+    | bool_pri KW_IS KW_FALSE
         { $$ = ast_is_bool($1, AST_IS_FALSE); }
-    | scalar_expr KW_IS KW_NOT KW_FALSE
+    | bool_pri KW_IS KW_NOT KW_FALSE
         { $$ = ast_is_bool($1, AST_IS_NOT_FALSE); }
-    | scalar_expr KW_IS KW_UNKNOWN
+    | bool_pri KW_IS KW_UNKNOWN
         { $$ = ast_is_bool($1, AST_IS_UNKNOWN); }
-    | scalar_expr KW_IS KW_NOT KW_UNKNOWN
+    | bool_pri KW_IS KW_NOT KW_UNKNOWN
         { $$ = ast_is_bool($1, AST_IS_NOT_UNKNOWN); }
-    /* Comparison operators */
-    | scalar_expr '=' scalar_expr
+    /* Comparisons */
+    | bool_pri '=' predicate
         { $$ = ast_binop(OP_EQ, $1, $3); }
-    | scalar_expr NE scalar_expr
+    | bool_pri NE predicate
         { $$ = ast_binop(OP_NE, $1, $3); }
-    | scalar_expr '<' scalar_expr
+    | bool_pri '<' predicate
         { $$ = ast_binop(OP_LT, $1, $3); }
-    | scalar_expr '>' scalar_expr
+    | bool_pri '>' predicate
         { $$ = ast_binop(OP_GT, $1, $3); }
-    | scalar_expr LE scalar_expr
+    | bool_pri LE predicate
         { $$ = ast_binop(OP_LE, $1, $3); }
-    | scalar_expr GE scalar_expr
+    | bool_pri GE predicate
         { $$ = ast_binop(OP_GE, $1, $3); }
-    /* Predicates */
-    | scalar_expr KW_BETWEEN scalar_expr KW_AND scalar_expr
+    /* Quantified comparisons */
+    | bool_pri '=' KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_EQ, QUANT_ANY, $1, $4); }
+    | bool_pri '=' KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_EQ, QUANT_SOME, $1, $4); }
+    | bool_pri '=' KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_EQ, QUANT_ALL, $1, $4); }
+    | bool_pri NE KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_NE, QUANT_ANY, $1, $4); }
+    | bool_pri NE KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_NE, QUANT_SOME, $1, $4); }
+    | bool_pri NE KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_NE, QUANT_ALL, $1, $4); }
+    | bool_pri '<' KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_LT, QUANT_ANY, $1, $4); }
+    | bool_pri '<' KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_LT, QUANT_SOME, $1, $4); }
+    | bool_pri '<' KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_LT, QUANT_ALL, $1, $4); }
+    | bool_pri '>' KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_GT, QUANT_ANY, $1, $4); }
+    | bool_pri '>' KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_GT, QUANT_SOME, $1, $4); }
+    | bool_pri '>' KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_GT, QUANT_ALL, $1, $4); }
+    | bool_pri LE KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_LE, QUANT_ANY, $1, $4); }
+    | bool_pri LE KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_LE, QUANT_SOME, $1, $4); }
+    | bool_pri LE KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_LE, QUANT_ALL, $1, $4); }
+    | bool_pri GE KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_GE, QUANT_ANY, $1, $4); }
+    | bool_pri GE KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_GE, QUANT_SOME, $1, $4); }
+    | bool_pri GE KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_GE, QUANT_ALL, $1, $4); }
+    | predicate
+        { $$ = $1; }
+    ;
+
+predicate
+    : bit_expr KW_BETWEEN bit_expr KW_AND predicate
         { $$ = ast_between($1, $3, $5, false); }
-    | scalar_expr KW_NOT KW_BETWEEN scalar_expr KW_AND scalar_expr
+    | bit_expr KW_NOT KW_BETWEEN bit_expr KW_AND predicate
         { $$ = ast_between($1, $4, $6, true); }
-    | scalar_expr KW_IN '(' expr_list ')'
+    | bit_expr KW_IN '(' expr_list ')'
         { $$ = ast_in_list($1, $4, false); }
-    | scalar_expr KW_NOT KW_IN '(' expr_list ')'
+    | bit_expr KW_NOT KW_IN '(' expr_list ')'
         { $$ = ast_in_list($1, $5, true); }
-    | scalar_expr KW_IN subquery
+    | bit_expr KW_IN subquery
         { $$ = ast_in_subquery($1, $3, false); }
-    | scalar_expr KW_NOT KW_IN subquery
+    | bit_expr KW_NOT KW_IN subquery
         { $$ = ast_in_subquery($1, $4, true); }
-    | scalar_expr KW_LIKE scalar_expr
-        { $$ = ast_like($1, $3, NULL, false); }
-    | scalar_expr KW_LIKE scalar_expr KW_ESCAPE scalar_expr
+    | bit_expr KW_LIKE simple_expr KW_ESCAPE simple_expr
         { $$ = ast_like($1, $3, $5, false); }
-    | scalar_expr KW_NOT KW_LIKE scalar_expr
-        { $$ = ast_like($1, $4, NULL, true); }
-    | scalar_expr KW_NOT KW_LIKE scalar_expr KW_ESCAPE scalar_expr
+    | bit_expr KW_LIKE simple_expr
+        { $$ = ast_like($1, $3, NULL, false); }
+    | bit_expr KW_NOT KW_LIKE simple_expr KW_ESCAPE simple_expr
         { $$ = ast_like($1, $4, $6, true); }
-    | scalar_expr KW_SIMILAR KW_TO scalar_expr
-        { $$ = ast_similar_to($1, $4, NULL, false); }
-    | scalar_expr KW_SIMILAR KW_TO scalar_expr KW_ESCAPE scalar_expr
+    | bit_expr KW_NOT KW_LIKE simple_expr
+        { $$ = ast_like($1, $4, NULL, true); }
+    | bit_expr KW_SIMILAR KW_TO simple_expr KW_ESCAPE simple_expr
         { $$ = ast_similar_to($1, $4, $6, false); }
-    | scalar_expr KW_NOT KW_SIMILAR KW_TO scalar_expr
-        { $$ = ast_similar_to($1, $5, NULL, true); }
-    | scalar_expr KW_NOT KW_SIMILAR KW_TO scalar_expr KW_ESCAPE scalar_expr
+    | bit_expr KW_SIMILAR KW_TO simple_expr
+        { $$ = ast_similar_to($1, $4, NULL, false); }
+    | bit_expr KW_NOT KW_SIMILAR KW_TO simple_expr KW_ESCAPE simple_expr
         { $$ = ast_similar_to($1, $5, $7, true); }
+    | bit_expr KW_NOT KW_SIMILAR KW_TO simple_expr
+        { $$ = ast_similar_to($1, $5, NULL, true); }
     | KW_EXISTS subquery
         { $$ = ast_exists($2); }
     | KW_UNIQUE subquery
         { $$ = ast_unique_pred($2); }
-    /* Quantified comparisons */
-    | scalar_expr '=' KW_ANY subquery
-        { $$ = ast_quantified_comp(OP_EQ, QUANT_ANY, $1, $4); }
-    | scalar_expr '=' KW_SOME subquery
-        { $$ = ast_quantified_comp(OP_EQ, QUANT_SOME, $1, $4); }
-    | scalar_expr '=' KW_ALL subquery
-        { $$ = ast_quantified_comp(OP_EQ, QUANT_ALL, $1, $4); }
-    | scalar_expr NE KW_ANY subquery
-        { $$ = ast_quantified_comp(OP_NE, QUANT_ANY, $1, $4); }
-    | scalar_expr NE KW_SOME subquery
-        { $$ = ast_quantified_comp(OP_NE, QUANT_SOME, $1, $4); }
-    | scalar_expr NE KW_ALL subquery
-        { $$ = ast_quantified_comp(OP_NE, QUANT_ALL, $1, $4); }
-    | scalar_expr '<' KW_ANY subquery
-        { $$ = ast_quantified_comp(OP_LT, QUANT_ANY, $1, $4); }
-    | scalar_expr '<' KW_SOME subquery
-        { $$ = ast_quantified_comp(OP_LT, QUANT_SOME, $1, $4); }
-    | scalar_expr '<' KW_ALL subquery
-        { $$ = ast_quantified_comp(OP_LT, QUANT_ALL, $1, $4); }
-    | scalar_expr '>' KW_ANY subquery
-        { $$ = ast_quantified_comp(OP_GT, QUANT_ANY, $1, $4); }
-    | scalar_expr '>' KW_SOME subquery
-        { $$ = ast_quantified_comp(OP_GT, QUANT_SOME, $1, $4); }
-    | scalar_expr '>' KW_ALL subquery
-        { $$ = ast_quantified_comp(OP_GT, QUANT_ALL, $1, $4); }
-    | scalar_expr LE KW_ANY subquery
-        { $$ = ast_quantified_comp(OP_LE, QUANT_ANY, $1, $4); }
-    | scalar_expr LE KW_SOME subquery
-        { $$ = ast_quantified_comp(OP_LE, QUANT_SOME, $1, $4); }
-    | scalar_expr LE KW_ALL subquery
-        { $$ = ast_quantified_comp(OP_LE, QUANT_ALL, $1, $4); }
-    | scalar_expr GE KW_ANY subquery
-        { $$ = ast_quantified_comp(OP_GE, QUANT_ANY, $1, $4); }
-    | scalar_expr GE KW_SOME subquery
-        { $$ = ast_quantified_comp(OP_GE, QUANT_SOME, $1, $4); }
-    | scalar_expr GE KW_ALL subquery
-        { $$ = ast_quantified_comp(OP_GE, QUANT_ALL, $1, $4); }
-    /* String/numeric operators */
-    | scalar_expr CONCAT scalar_expr
-        { $$ = ast_binop(OP_CONCAT, $1, $3); }
-    | scalar_expr '+' scalar_expr
-        { $$ = ast_binop(OP_ADD, $1, $3); }
-    | scalar_expr '-' scalar_expr
-        { $$ = ast_binop(OP_SUB, $1, $3); }
-    | scalar_expr '*' scalar_expr
-        { $$ = ast_binop(OP_MUL, $1, $3); }
-    | scalar_expr '/' scalar_expr
-        { $$ = ast_binop(OP_DIV, $1, $3); }
-    | scalar_expr '%' scalar_expr
-        { $$ = ast_binop(OP_MOD, $1, $3); }
-    | '-' scalar_expr %prec UMINUS
-        { $$ = ast_unaryop(OP_UNARY_MINUS, $2); }
-    | '+' scalar_expr %prec UPLUS
-        { $$ = ast_unaryop(OP_UNARY_PLUS, $2); }
-    /* Primary values */
-    | value_primary
+    | bit_expr
         { $$ = $1; }
     ;
 
-/* Value primary - terminals and parenthesized expressions */
-value_primary
+bit_expr
+    : bit_expr CONCAT bit_expr
+        { $$ = ast_binop(OP_CONCAT, $1, $3); }
+    | bit_expr '+' bit_expr
+        { $$ = ast_binop(OP_ADD, $1, $3); }
+    | bit_expr '-' bit_expr
+        { $$ = ast_binop(OP_SUB, $1, $3); }
+    | bit_expr '*' bit_expr
+        { $$ = ast_binop(OP_MUL, $1, $3); }
+    | bit_expr '/' bit_expr
+        { $$ = ast_binop(OP_DIV, $1, $3); }
+    | bit_expr '%' bit_expr
+        { $$ = ast_binop(OP_MOD, $1, $3); }
+    | '-' bit_expr %prec UMINUS
+        { $$ = ast_unaryop(OP_UNARY_MINUS, $2); }
+    | '+' bit_expr %prec UPLUS
+        { $$ = ast_unaryop(OP_UNARY_PLUS, $2); }
+    | simple_expr
+        { $$ = $1; }
+    ;
+
+simple_expr
     : literal
         { $$ = $1; }
     | column_ref
@@ -738,12 +768,10 @@ value_primary
         { $$ = $1; }
     | case_expr
         { $$ = $1; }
-    /* Parenthesized expression - higher precedence than subquery */
     | '(' scalar_expr ')'
         { $$ = $2; }
-    /* Subquery - lower precedence via SUBQUERY_PREC */
-    | subquery %prec SUBQUERY_PREC
-        { $$ = ast_scalar_subquery($1->data.subquery.query); }
+    | subquery
+        { $$ = $1; }
     | KW_NULL
         { $$ = ast_null_lit(); }
     | KW_TRUE
@@ -756,8 +784,13 @@ value_primary
         { $$ = ast_ident("DEFAULT"); }
     ;
 
+/*
+ * Subquery - parenthesized query expression.
+ * Uses %prec SUBQUERY_PREC (lower than parentheses) so parser
+ * prefers '(' scalar_expr ')' over '(' query_expr ')' when ambiguous.
+ */
 subquery
-    : '(' query_expr ')'
+    : '(' query_expr ')' %prec SUBQUERY_PREC
         { $$ = ast_subquery($2); }
     ;
 
@@ -894,7 +927,7 @@ func_expr
         { $$ = ast_trim(TRIM_BOTH, $4, $6); }
     | KW_TRIM '(' scalar_expr KW_FROM scalar_expr ')'
         { $$ = ast_trim(TRIM_BOTH, $3, $5); }
-    | KW_POSITION '(' scalar_expr KW_IN scalar_expr ')'
+    | KW_POSITION '(' bit_expr KW_IN bit_expr ')'
         { $$ = ast_position($3, $5); }
     | KW_EXTRACT '(' datetime_field KW_FROM scalar_expr ')'
         { $$ = ast_extract($3, $5); }
@@ -1101,10 +1134,10 @@ interval_qualifier
 /* ========== DML Statements ========== */
 
 insert_stmt
-    : KW_INSERT KW_INTO table_name opt_column_list KW_VALUES row_list
-        { $$ = ast_insert($3, $4, ast_values($6)); }
-    | KW_INSERT KW_INTO table_name opt_column_list query_expr
-        { $$ = ast_insert($3, $4, $5); }
+    : KW_INSERT KW_INTO table_name query_expr
+        { $$ = ast_insert($3, NULL, $4); }
+    | KW_INSERT KW_INTO table_name '(' identifier_list ')' query_expr
+        { $$ = ast_insert($3, $5, $7); }
     | KW_INSERT KW_INTO table_name KW_DEFAULT KW_VALUES
         { $$ = ast_insert($3, NULL, ast_default_values()); }
     ;
@@ -1112,8 +1145,6 @@ insert_stmt
 update_stmt
     : KW_UPDATE table_name KW_SET set_clause_list where_clause
         { $$ = ast_update($2, $4, $5); }
-    | KW_UPDATE table_name KW_SET set_clause_list
-        { $$ = ast_update($2, $4, NULL); }
     ;
 
 set_clause_list
@@ -1131,8 +1162,6 @@ set_clause
 delete_stmt
     : KW_DELETE KW_FROM table_name where_clause
         { $$ = ast_delete($3, $4); }
-    | KW_DELETE KW_FROM table_name
-        { $$ = ast_delete($3, NULL); }
     ;
 
 /* ========== DDL Statements ========== */
