@@ -778,6 +778,39 @@ AstNode *ast_drop_domain(const char *name, bool cascade) {
     return n;
 }
 
+/* ========== Cursor Constructors ========== */
+
+AstNode *ast_declare_cursor(const char *name, AstNode *query, bool is_scroll, bool is_insensitive, bool with_hold) {
+    AstNode *n = alloc_node(AST_DECLARE_CURSOR);
+    n->data.declare_cursor.name = strdup(name);
+    n->data.declare_cursor.query = query;
+    n->data.declare_cursor.is_scroll = is_scroll;
+    n->data.declare_cursor.is_insensitive = is_insensitive;
+    n->data.declare_cursor.with_hold = with_hold;
+    return n;
+}
+
+AstNode *ast_open_cursor(const char *name) {
+    AstNode *n = alloc_node(AST_OPEN_CURSOR);
+    n->data.open_cursor.name = strdup(name);
+    return n;
+}
+
+AstNode *ast_fetch(const char *cursor_name, const char *orientation, AstNode *offset, AstList *targets) {
+    AstNode *n = alloc_node(AST_FETCH);
+    n->data.fetch.cursor_name = strdup(cursor_name);
+    n->data.fetch.orientation = orientation;
+    n->data.fetch.offset = offset;
+    n->data.fetch.targets = targets;
+    return n;
+}
+
+AstNode *ast_close_cursor(const char *name) {
+    AstNode *n = alloc_node(AST_CLOSE_CURSOR);
+    n->data.close_cursor.name = strdup(name);
+    return n;
+}
+
 /* ========== Transaction Constructors ========== */
 
 AstNode *ast_commit(bool and_chain) {
@@ -940,6 +973,10 @@ const char *ast_kind_name(AstKind kind) {
     case AST_ALTER_DOMAIN: return "ALTER_DOMAIN";
     case AST_DROP_DOMAIN: return "DROP_DOMAIN";
     case AST_ALTER_ACTION: return "ALTER_ACTION";
+    case AST_DECLARE_CURSOR: return "DECLARE_CURSOR";
+    case AST_OPEN_CURSOR: return "OPEN_CURSOR";
+    case AST_FETCH: return "FETCH";
+    case AST_CLOSE_CURSOR: return "CLOSE_CURSOR";
     case AST_COMMIT: return "COMMIT";
     case AST_ROLLBACK: return "ROLLBACK";
     case AST_SAVEPOINT: return "SAVEPOINT";
@@ -1518,6 +1555,29 @@ void ast_print(AstNode *node, int indent) {
     case AST_DROP_DOMAIN:
         printf(": %s%s\n", node->data.drop_domain.name,
                node->data.drop_domain.cascade ? " CASCADE" : "");
+        break;
+    case AST_DECLARE_CURSOR:
+        printf(": %s%s%s%s\n",
+               node->data.declare_cursor.name,
+               node->data.declare_cursor.is_scroll ? " SCROLL" : "",
+               node->data.declare_cursor.is_insensitive ? " INSENSITIVE" : "",
+               node->data.declare_cursor.with_hold ? " WITH HOLD" : "");
+        ast_print(node->data.declare_cursor.query, indent + 1);
+        break;
+    case AST_OPEN_CURSOR:
+        printf(": %s\n", node->data.open_cursor.name);
+        break;
+    case AST_FETCH:
+        printf(": %s FROM %s\n",
+               node->data.fetch.orientation ? node->data.fetch.orientation : "NEXT",
+               node->data.fetch.cursor_name);
+        if (node->data.fetch.offset)
+            ast_print(node->data.fetch.offset, indent + 1);
+        if (node->data.fetch.targets)
+            print_list(node->data.fetch.targets, indent + 1);
+        break;
+    case AST_CLOSE_CURSOR:
+        printf(": %s\n", node->data.close_cursor.name);
         break;
     case AST_COMMIT:
         printf("%s\n", node->data.commit.and_chain ? " AND CHAIN" : "");

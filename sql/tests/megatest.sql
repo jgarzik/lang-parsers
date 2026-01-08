@@ -790,4 +790,52 @@ DROP DOMAIN positive_int;
 DROP DOMAIN positive_int CASCADE;
 DROP DOMAIN positive_int RESTRICT;
 
+-- ========================================
+-- CURSOR OPERATIONS
+-- ========================================
+
+-- Basic cursor declaration
+DECLARE emp_cursor CURSOR FOR SELECT * FROM employees;
+DECLARE dept_cursor CURSOR FOR SELECT id, name FROM departments WHERE active = 1;
+
+-- Scroll cursor
+DECLARE scroll_cur SCROLL CURSOR FOR SELECT id FROM items;
+
+-- Insensitive cursor
+DECLARE insens_cur INSENSITIVE CURSOR FOR SELECT name FROM users;
+
+-- Insensitive scroll cursor
+DECLARE insens_scroll_cur INSENSITIVE SCROLL CURSOR FOR SELECT * FROM products;
+
+-- Cursor with hold
+DECLARE hold_cur CURSOR WITH HOLD FOR SELECT name FROM users;
+DECLARE scroll_hold_cur SCROLL CURSOR WITH HOLD FOR SELECT id FROM items;
+DECLARE insens_hold_cur INSENSITIVE CURSOR WITH HOLD FOR SELECT name FROM users;
+DECLARE full_cur INSENSITIVE SCROLL CURSOR WITH HOLD FOR SELECT * FROM data;
+
+-- Open cursor
+OPEN emp_cursor;
+OPEN dept_cursor;
+
+-- Fetch - basic forms
+FETCH emp_cursor INTO emp_id, emp_name;
+FETCH FROM dept_cursor INTO dept_id, dept_name;
+
+-- Fetch with orientation
+FETCH NEXT FROM emp_cursor INTO emp_id, emp_name;
+FETCH PRIOR FROM scroll_cur INTO item_id;
+FETCH FIRST FROM scroll_cur INTO first_id;
+FETCH LAST FROM scroll_cur INTO last_id;
+
+-- Fetch with position
+FETCH ABSOLUTE 5 FROM scroll_cur INTO item_id;
+FETCH ABSOLUTE 1 FROM scroll_cur INTO first_item;
+FETCH RELATIVE 1 FROM scroll_cur INTO next_id;
+FETCH RELATIVE -1 FROM scroll_cur INTO prev_id;
+
+-- Close cursor
+CLOSE emp_cursor;
+CLOSE dept_cursor;
+CLOSE scroll_cur;
+
 -- End of megatest

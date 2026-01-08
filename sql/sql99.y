@@ -56,7 +56,7 @@ AstNode *parsed_ast = NULL;
 
 /* Keywords */
 %token KW_ABSOLUTE KW_ACTION KW_ADD KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
-%token KW_AS KW_ASC KW_AT KW_AUTHORIZATION KW_AVG
+%token KW_AS KW_ASC KW_ASENSITIVE KW_AT KW_AUTHORIZATION KW_AVG
 %token KW_BEFORE KW_BEGIN KW_BETWEEN KW_BIGINT KW_BINARY KW_BIT KW_BLOB
 %token KW_BOOLEAN KW_BOTH KW_BY
 %token KW_CALL KW_CASCADE KW_CASCADED KW_CASE KW_CAST KW_CHAIN KW_CHAR
@@ -75,7 +75,7 @@ AstNode *parsed_ast = NULL;
 %token KW_GLOBAL KW_GRANT KW_GROUP KW_GROUPING
 %token KW_HAVING KW_HOLD KW_HOUR
 %token KW_IDENTITY KW_IF KW_IMMEDIATE KW_IN KW_INCREMENT KW_INDEX KW_INITIALLY KW_INNER
-%token KW_INOUT KW_INPUT KW_INSERT KW_INT KW_INTEGER KW_INTERSECT
+%token KW_INOUT KW_INPUT KW_INSENSITIVE KW_INSERT KW_INT KW_INTEGER KW_INTERSECT
 %token KW_INTERVAL KW_INTO KW_IS KW_ISOLATION
 %token KW_JOIN
 %token KW_KEY
@@ -91,7 +91,7 @@ AstNode *parsed_ast = NULL;
 %token KW_RELATIVE KW_RELEASE KW_RENAME KW_REPEAT KW_RESTART KW_RESTRICT KW_RESULT KW_RETURN
 %token KW_RETURNS KW_REVOKE KW_RIGHT KW_ROLE KW_ROLLBACK KW_ROLLUP
 %token KW_ROUTINE KW_ROW KW_ROWS
-%token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SELECT
+%token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SELECT KW_SENSITIVE
 %token KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIMILAR KW_SMALLINT
 %token KW_SOME KW_SPECIFIC KW_SQL KW_START KW_SUBSTRING KW_SUM
 %token KW_SYSTEM_USER
@@ -142,6 +142,7 @@ AstNode *parsed_ast = NULL;
 %type <node> column_def column_constraint table_constraint table_element
 %type <node> references_clause default_clause
 %type <node> commit_stmt rollback_stmt savepoint_stmt
+%type <node> declare_cursor_stmt open_cursor_stmt fetch_stmt close_cursor_stmt
 %type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
 %type <list> stmt_list select_list select_item_list from_list expr_list column_list
 %type <list> when_clause_list cte_list sort_spec_list grouping_list grouping_set_list
@@ -203,6 +204,14 @@ stmt
     | alter_domain_stmt
         { $$ = $1; }
     | drop_stmt
+        { $$ = $1; }
+    | declare_cursor_stmt
+        { $$ = $1; }
+    | open_cursor_stmt
+        { $$ = $1; }
+    | fetch_stmt
+        { $$ = $1; }
+    | close_cursor_stmt
         { $$ = $1; }
     | commit_stmt
         { $$ = $1; }
@@ -1457,6 +1466,56 @@ savepoint_stmt
         { $$ = ast_release_savepoint($3); free($3); }
     | KW_START KW_TRANSACTION
         { $$ = ast_start_transaction(); }
+    ;
+
+/* ========== Cursor Statements ========== */
+
+declare_cursor_stmt
+    : KW_DECLARE identifier KW_CURSOR KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $5, false, false, false); free($2); }
+    | KW_DECLARE identifier KW_SCROLL KW_CURSOR KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $6, true, false, false); free($2); }
+    | KW_DECLARE identifier KW_INSENSITIVE KW_CURSOR KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $6, false, true, false); free($2); }
+    | KW_DECLARE identifier KW_INSENSITIVE KW_SCROLL KW_CURSOR KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $7, true, true, false); free($2); }
+    | KW_DECLARE identifier KW_CURSOR KW_WITH KW_HOLD KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $7, false, false, true); free($2); }
+    | KW_DECLARE identifier KW_SCROLL KW_CURSOR KW_WITH KW_HOLD KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $8, true, false, true); free($2); }
+    | KW_DECLARE identifier KW_INSENSITIVE KW_CURSOR KW_WITH KW_HOLD KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $8, false, true, true); free($2); }
+    | KW_DECLARE identifier KW_INSENSITIVE KW_SCROLL KW_CURSOR KW_WITH KW_HOLD KW_FOR query_expr
+        { $$ = ast_declare_cursor($2, $9, true, true, true); free($2); }
+    ;
+
+open_cursor_stmt
+    : KW_OPEN identifier
+        { $$ = ast_open_cursor($2); free($2); }
+    ;
+
+fetch_stmt
+    : KW_FETCH identifier KW_INTO identifier_list
+        { $$ = ast_fetch($2, "NEXT", NULL, $4); free($2); }
+    | KW_FETCH KW_FROM identifier KW_INTO identifier_list
+        { $$ = ast_fetch($3, "NEXT", NULL, $5); free($3); }
+    | KW_FETCH KW_NEXT KW_FROM identifier KW_INTO identifier_list
+        { $$ = ast_fetch($4, "NEXT", NULL, $6); free($4); }
+    | KW_FETCH KW_PRIOR KW_FROM identifier KW_INTO identifier_list
+        { $$ = ast_fetch($4, "PRIOR", NULL, $6); free($4); }
+    | KW_FETCH KW_FIRST KW_FROM identifier KW_INTO identifier_list
+        { $$ = ast_fetch($4, "FIRST", NULL, $6); free($4); }
+    | KW_FETCH KW_LAST KW_FROM identifier KW_INTO identifier_list
+        { $$ = ast_fetch($4, "LAST", NULL, $6); free($4); }
+    | KW_FETCH KW_ABSOLUTE scalar_expr KW_FROM identifier KW_INTO identifier_list
+        { $$ = ast_fetch($5, "ABSOLUTE", $3, $7); free($5); }
+    | KW_FETCH KW_RELATIVE scalar_expr KW_FROM identifier KW_INTO identifier_list
+        { $$ = ast_fetch($5, "RELATIVE", $3, $7); free($5); }
+    ;
+
+close_cursor_stmt
+    : KW_CLOSE identifier
+        { $$ = ast_close_cursor($2); free($2); }
     ;
 
 %%

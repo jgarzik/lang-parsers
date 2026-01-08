@@ -189,6 +189,9 @@ typedef enum {
     /* ALTER TABLE actions */
     AST_ALTER_ACTION,
 
+    /* Cursor statements */
+    AST_DECLARE_CURSOR, AST_OPEN_CURSOR, AST_FETCH, AST_CLOSE_CURSOR,
+
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
@@ -419,6 +422,23 @@ struct AstNode {
         /* CREATE INDEX */
         struct { char *name; AstNode *table; AstList *columns; bool is_unique; } create_index;
 
+        /* Cursor statements */
+        struct {
+            char *name;
+            AstNode *query;
+            bool is_scroll;
+            bool is_insensitive;
+            bool with_hold;
+        } declare_cursor;
+        struct { char *name; } open_cursor;
+        struct {
+            char *cursor_name;
+            const char *orientation;
+            AstNode *offset;
+            AstList *targets;
+        } fetch;
+        struct { char *name; } close_cursor;
+
         /* Transaction statements */
         struct { char *savepoint_name; } savepoint;
         struct { bool and_chain; } commit;
@@ -568,6 +588,12 @@ AstNode *ast_drop_schema(const char *name, bool cascade);
 AstNode *ast_create_domain(const char *name, AstNode *data_type, AstNode *default_val, AstNode *check);
 AstNode *ast_alter_domain(const char *name, const char *action_type, AstNode *value);
 AstNode *ast_drop_domain(const char *name, bool cascade);
+
+/* Cursor */
+AstNode *ast_declare_cursor(const char *name, AstNode *query, bool is_scroll, bool is_insensitive, bool with_hold);
+AstNode *ast_open_cursor(const char *name);
+AstNode *ast_fetch(const char *cursor_name, const char *orientation, AstNode *offset, AstList *targets);
+AstNode *ast_close_cursor(const char *name);
 
 /* ========== Transaction Constructors ========== */
 
