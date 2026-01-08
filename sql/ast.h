@@ -215,6 +215,14 @@ typedef enum {
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
 
+    /* Session statements */
+    AST_SET_SCHEMA, AST_SET_CATALOG, AST_SET_ROLE,
+    AST_SET_TIME_ZONE, AST_SET_NAMES, AST_SET_PATH,
+    AST_SET_SESSION_AUTHORIZATION, AST_SET_CONSTRAINTS,
+
+    /* PSM additions */
+    AST_FOR_STMT, AST_CASE_STMT,
+
     /* Top-level */
     AST_SCRIPT, AST_STMT_LIST, AST_EMPTY_STMT
 } AstKind;
@@ -618,6 +626,35 @@ struct AstNode {
         struct { bool and_chain; } commit;
         struct { bool and_chain; char *savepoint_name; } rollback;
 
+        /* Session statements */
+        struct { char *value; } set_schema;
+        struct { char *value; } set_catalog;
+        struct { char *role_name; bool is_none; } set_role;
+        struct { AstNode *interval_expr; bool is_local; } set_time_zone;
+        struct { char *value; } set_names;
+        struct { char *value; } set_path;
+        struct { char *value; } set_session_auth;
+        struct { AstList *constraint_names; bool is_all; bool is_deferred; } set_constraints;
+
+        /* FOR statement */
+        struct {
+            char *label;
+            char *loop_var;
+            char *cursor_name;
+            bool is_insensitive;
+            bool is_sensitive;
+            AstNode *query;
+            AstNode *body;
+        } for_stmt;
+
+        /* CASE statement (distinct from CASE expression) */
+        struct {
+            bool is_simple;
+            AstNode *operand;           /* For simple CASE, the expression being tested */
+            AstList *when_clauses;      /* List of when clauses */
+            AstNode *else_body;         /* Statement list for ELSE */
+        } case_stmt;
+
         /* Statement list */
         struct { AstList *stmts; } stmt_list;
 
@@ -818,6 +855,23 @@ AstNode *ast_rollback(bool and_chain, const char *savepoint_name);
 AstNode *ast_savepoint(const char *name);
 AstNode *ast_release_savepoint(const char *name);
 AstNode *ast_start_transaction(void);
+
+/* ========== Session Statement Constructors ========== */
+
+AstNode *ast_set_schema(const char *value);
+AstNode *ast_set_catalog(const char *value);
+AstNode *ast_set_role(const char *role_name, bool is_none);
+AstNode *ast_set_time_zone(AstNode *interval_expr, bool is_local);
+AstNode *ast_set_names(const char *value);
+AstNode *ast_set_path(const char *value);
+AstNode *ast_set_session_authorization(const char *value);
+AstNode *ast_set_constraints(AstList *constraint_names, bool is_all, bool is_deferred);
+
+/* ========== PSM Statement Constructors ========== */
+
+AstNode *ast_for_stmt(const char *label, const char *loop_var, const char *cursor_name,
+                      bool is_insensitive, bool is_sensitive, AstNode *query, AstNode *body);
+AstNode *ast_case_stmt(bool is_simple, AstNode *operand, AstList *when_clauses, AstNode *else_body);
 
 /* ========== Top-level Constructors ========== */
 

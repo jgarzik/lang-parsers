@@ -1089,6 +1089,84 @@ AstNode *ast_start_transaction(void) {
     return alloc_node(AST_START_TRANSACTION);
 }
 
+/* ========== Session Statement Constructors ========== */
+
+AstNode *ast_set_schema(const char *value) {
+    AstNode *n = alloc_node(AST_SET_SCHEMA);
+    n->data.set_schema.value = dup_str(value);
+    return n;
+}
+
+AstNode *ast_set_catalog(const char *value) {
+    AstNode *n = alloc_node(AST_SET_CATALOG);
+    n->data.set_catalog.value = dup_str(value);
+    return n;
+}
+
+AstNode *ast_set_role(const char *role_name, bool is_none) {
+    AstNode *n = alloc_node(AST_SET_ROLE);
+    n->data.set_role.role_name = dup_str(role_name);
+    n->data.set_role.is_none = is_none;
+    return n;
+}
+
+AstNode *ast_set_time_zone(AstNode *interval_expr, bool is_local) {
+    AstNode *n = alloc_node(AST_SET_TIME_ZONE);
+    n->data.set_time_zone.interval_expr = interval_expr;
+    n->data.set_time_zone.is_local = is_local;
+    return n;
+}
+
+AstNode *ast_set_names(const char *value) {
+    AstNode *n = alloc_node(AST_SET_NAMES);
+    n->data.set_names.value = dup_str(value);
+    return n;
+}
+
+AstNode *ast_set_path(const char *value) {
+    AstNode *n = alloc_node(AST_SET_PATH);
+    n->data.set_path.value = dup_str(value);
+    return n;
+}
+
+AstNode *ast_set_session_authorization(const char *value) {
+    AstNode *n = alloc_node(AST_SET_SESSION_AUTHORIZATION);
+    n->data.set_session_auth.value = dup_str(value);
+    return n;
+}
+
+AstNode *ast_set_constraints(AstList *constraint_names, bool is_all, bool is_deferred) {
+    AstNode *n = alloc_node(AST_SET_CONSTRAINTS);
+    n->data.set_constraints.constraint_names = constraint_names;
+    n->data.set_constraints.is_all = is_all;
+    n->data.set_constraints.is_deferred = is_deferred;
+    return n;
+}
+
+/* ========== PSM Statement Constructors ========== */
+
+AstNode *ast_for_stmt(const char *label, const char *loop_var, const char *cursor_name,
+                      bool is_insensitive, bool is_sensitive, AstNode *query, AstNode *body) {
+    AstNode *n = alloc_node(AST_FOR_STMT);
+    n->data.for_stmt.label = dup_str(label);
+    n->data.for_stmt.loop_var = dup_str(loop_var);
+    n->data.for_stmt.cursor_name = dup_str(cursor_name);
+    n->data.for_stmt.is_insensitive = is_insensitive;
+    n->data.for_stmt.is_sensitive = is_sensitive;
+    n->data.for_stmt.query = query;
+    n->data.for_stmt.body = body;
+    return n;
+}
+
+AstNode *ast_case_stmt(bool is_simple, AstNode *operand, AstList *when_clauses, AstNode *else_body) {
+    AstNode *n = alloc_node(AST_CASE_STMT);
+    n->data.case_stmt.is_simple = is_simple;
+    n->data.case_stmt.operand = operand;
+    n->data.case_stmt.when_clauses = when_clauses;
+    n->data.case_stmt.else_body = else_body;
+    return n;
+}
+
 /* ========== Top-level Constructors ========== */
 
 AstNode *ast_script(AstList *stmts) {
@@ -1259,6 +1337,16 @@ const char *ast_kind_name(AstKind kind) {
     case AST_SAVEPOINT: return "SAVEPOINT";
     case AST_RELEASE_SAVEPOINT: return "RELEASE_SAVEPOINT";
     case AST_START_TRANSACTION: return "START_TRANSACTION";
+    case AST_SET_SCHEMA: return "SET_SCHEMA";
+    case AST_SET_CATALOG: return "SET_CATALOG";
+    case AST_SET_ROLE: return "SET_ROLE";
+    case AST_SET_TIME_ZONE: return "SET_TIME_ZONE";
+    case AST_SET_NAMES: return "SET_NAMES";
+    case AST_SET_PATH: return "SET_PATH";
+    case AST_SET_SESSION_AUTHORIZATION: return "SET_SESSION_AUTHORIZATION";
+    case AST_SET_CONSTRAINTS: return "SET_CONSTRAINTS";
+    case AST_FOR_STMT: return "FOR_STMT";
+    case AST_CASE_STMT: return "CASE_STMT";
     case AST_SCRIPT: return "SCRIPT";
     case AST_STMT_LIST: return "STMT_LIST";
     case AST_EMPTY_STMT: return "EMPTY_STMT";
@@ -2108,6 +2196,76 @@ void ast_print(AstNode *node, int indent) {
         break;
     case AST_START_TRANSACTION:
         printf("\n");
+        break;
+    case AST_SET_SCHEMA:
+        printf(": %s\n", node->data.set_schema.value ? node->data.set_schema.value : "");
+        break;
+    case AST_SET_CATALOG:
+        printf(": %s\n", node->data.set_catalog.value ? node->data.set_catalog.value : "");
+        break;
+    case AST_SET_ROLE:
+        if (node->data.set_role.is_none) {
+            printf(": NONE\n");
+        } else {
+            printf(": %s\n", node->data.set_role.role_name ? node->data.set_role.role_name : "");
+        }
+        break;
+    case AST_SET_TIME_ZONE:
+        if (node->data.set_time_zone.is_local) {
+            printf(": LOCAL\n");
+        } else {
+            printf("\n");
+            if (node->data.set_time_zone.interval_expr) {
+                ast_print(node->data.set_time_zone.interval_expr, indent + 1);
+            }
+        }
+        break;
+    case AST_SET_NAMES:
+        printf(": %s\n", node->data.set_names.value ? node->data.set_names.value : "");
+        break;
+    case AST_SET_PATH:
+        printf(": %s\n", node->data.set_path.value ? node->data.set_path.value : "");
+        break;
+    case AST_SET_SESSION_AUTHORIZATION:
+        printf(": %s\n", node->data.set_session_auth.value ? node->data.set_session_auth.value : "");
+        break;
+    case AST_SET_CONSTRAINTS:
+        printf(": %s %s\n",
+               node->data.set_constraints.is_all ? "ALL" : "",
+               node->data.set_constraints.is_deferred ? "DEFERRED" : "IMMEDIATE");
+        if (!node->data.set_constraints.is_all && node->data.set_constraints.constraint_names) {
+            print_list(node->data.set_constraints.constraint_names, indent + 1);
+        }
+        break;
+    case AST_FOR_STMT:
+        printf("\n");
+        if (node->data.for_stmt.label) {
+            print_indent(indent + 1); printf("label: %s\n", node->data.for_stmt.label);
+        }
+        print_indent(indent + 1); printf("loop_var: %s\n", node->data.for_stmt.loop_var);
+        if (node->data.for_stmt.cursor_name) {
+            print_indent(indent + 1); printf("cursor: %s", node->data.for_stmt.cursor_name);
+            if (node->data.for_stmt.is_insensitive) printf(" INSENSITIVE");
+            if (node->data.for_stmt.is_sensitive) printf(" SENSITIVE");
+            printf("\n");
+        }
+        print_indent(indent + 1); printf("query:\n");
+        ast_print(node->data.for_stmt.query, indent + 2);
+        print_indent(indent + 1); printf("body:\n");
+        ast_print(node->data.for_stmt.body, indent + 2);
+        break;
+    case AST_CASE_STMT:
+        printf(": %s\n", node->data.case_stmt.is_simple ? "SIMPLE" : "SEARCHED");
+        if (node->data.case_stmt.is_simple && node->data.case_stmt.operand) {
+            print_indent(indent + 1); printf("operand:\n");
+            ast_print(node->data.case_stmt.operand, indent + 2);
+        }
+        print_indent(indent + 1); printf("when_clauses:\n");
+        print_list(node->data.case_stmt.when_clauses, indent + 2);
+        if (node->data.case_stmt.else_body) {
+            print_indent(indent + 1); printf("else:\n");
+            ast_print(node->data.case_stmt.else_body, indent + 2);
+        }
         break;
     case AST_SCRIPT:
     case AST_STMT_LIST:

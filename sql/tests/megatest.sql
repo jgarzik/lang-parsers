@@ -1210,4 +1210,77 @@ SELECT name, salary, MAX(salary) OVER (ORDER BY hire_date ROWS BETWEEN UNBOUNDED
 -- Window reference by name
 SELECT name, ROW_NUMBER() OVER mywin AS rn FROM employees;
 
+-- ===== Session Statements (SQL:1999) =====
+
+-- SET SCHEMA
+SET SCHEMA 'public';
+
+-- SET CATALOG
+SET CATALOG 'main_catalog';
+
+-- SET ROLE
+SET ROLE admin_role;
+SET ROLE NONE;
+
+-- SET TIME ZONE
+SET TIME ZONE LOCAL;
+
+-- SET NAMES
+SET NAMES 'UTF8';
+
+-- SET PATH
+SET PATH 'schema1';
+
+-- SET SESSION AUTHORIZATION
+SET SESSION AUTHORIZATION 'app_user';
+
+-- SET CONSTRAINTS
+SET CONSTRAINTS ALL DEFERRED;
+SET CONSTRAINTS fk_order IMMEDIATE;
+SET CONSTRAINTS fk_order, fk_customer DEFERRED;
+
+-- ===== PSM FOR Loop (SQL:1999) =====
+
+-- Simple FOR loop
+FOR ord AS SELECT order_id FROM orders DO
+    CALL process_order(ord.order_id)
+END FOR;
+
+-- FOR loop inside procedure
+CREATE PROCEDURE process_all_orders()
+BEGIN
+    FOR ord AS SELECT order_id, customer_id FROM orders WHERE status = 1 DO
+        CALL process_order(ord.order_id);
+        UPDATE orders SET status = 2 WHERE order_id = ord.order_id
+    END FOR
+END;
+
+-- ===== PSM CASE Statement (SQL:1999) =====
+
+-- Simple CASE statement
+CREATE PROCEDURE handle_status(IN status VARCHAR(20))
+BEGIN
+    CASE status
+        WHEN 'active' THEN
+            CALL log_active()
+        WHEN 'pending' THEN
+            CALL log_pending()
+        ELSE
+            CALL log_default()
+    END CASE
+END;
+
+-- Searched CASE statement
+CREATE PROCEDURE handle_amount(IN amount INTEGER)
+BEGIN
+    CASE
+        WHEN amount > 100 THEN
+            CALL process_large(amount)
+        WHEN amount > 0 THEN
+            CALL process_small(amount)
+        ELSE
+            CALL process_zero()
+    END CASE
+END;
+
 -- End of megatest
