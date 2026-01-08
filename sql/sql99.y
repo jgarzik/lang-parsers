@@ -61,26 +61,26 @@ AstNode *parsed_ast = NULL;
 %token KW_BOOLEAN KW_BOTH KW_BY
 %token KW_CALL KW_CASCADE KW_CASCADED KW_CASE KW_CAST KW_CHAIN KW_CHAR
 %token KW_CHARACTER KW_CHAR_LENGTH KW_CHECK KW_CLOB KW_CLOSE KW_COALESCE
-%token KW_COLLATE KW_COLUMN KW_COMMIT KW_CONNECT KW_CONSTRAINT KW_CONTAINS
+%token KW_COLLATE KW_COLUMN KW_COMMIT KW_CONNECT KW_CONSTRAINT KW_CONTAINS KW_CONTINUE
 %token KW_CORRESPONDING KW_COUNT KW_CREATE KW_CROSS KW_CUBE KW_CURRENT
 %token KW_CURRENT_DATE KW_CURRENT_TIME KW_CURRENT_TIMESTAMP KW_CURRENT_USER
 %token KW_CURSOR KW_CYCLE KW_DATA
 %token KW_DATE KW_DAY KW_DEC KW_DECIMAL KW_DECLARE KW_DEFAULT KW_DEFERRABLE
 %token KW_DEFERRED KW_DEFINER KW_DELETE KW_DEPTH KW_DEREF KW_DESC KW_DETERMINISTIC KW_DISTINCT KW_DO
 %token KW_DOMAIN KW_DOUBLE KW_DROP
-%token KW_EACH KW_ELSE KW_END KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXEC
-%token KW_EXECUTE KW_EXISTS KW_EXTERNAL KW_EXTRACT
-%token KW_FALSE KW_FETCH KW_FIRST KW_FLOAT KW_FOR KW_FOREIGN KW_FROM
+%token KW_EACH KW_ELSE KW_ELSEIF KW_END KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXEC
+%token KW_EXECUTE KW_EXIT KW_EXISTS KW_EXTERNAL KW_EXTRACT
+%token KW_FALSE KW_FETCH KW_FIRST KW_FLOAT KW_FOR KW_FOREIGN KW_FOUND KW_FROM
 %token KW_FULL KW_FUNCTION
 %token KW_GLOBAL KW_GRANT KW_GROUP KW_GROUPING
-%token KW_HAVING KW_HOLD KW_HOUR
+%token KW_HANDLER KW_HAVING KW_HOLD KW_HOUR
 %token KW_IDENTITY KW_IF KW_IMMEDIATE KW_IN KW_INCREMENT KW_INDEX KW_INITIALLY KW_INNER
 %token KW_INOUT KW_INPUT KW_INSENSITIVE KW_INSERT KW_INSTEAD KW_INT KW_INTEGER KW_INTERSECT
-%token KW_INTERVAL KW_INTO KW_INVOKER KW_IS KW_ISOLATION
+%token KW_INTERVAL KW_INTO KW_INVOKER KW_IS KW_ISOLATION KW_ITERATE
 %token KW_JOIN
 %token KW_KEY KW_LANGUAGE
-%token KW_LAST KW_LATERAL KW_LEADING KW_LEFT KW_LIKE KW_LOCAL KW_LOCALTIME
-%token KW_LOCALTIMESTAMP KW_LOWER
+%token KW_LAST KW_LATERAL KW_LEADING KW_LEAVE KW_LEFT KW_LIKE KW_LOCAL KW_LOCALTIME
+%token KW_LOCALTIMESTAMP KW_LOOP KW_LOWER
 %token KW_MATCH KW_MAX KW_MAXVALUE KW_MIN KW_MINVALUE KW_MINUTE KW_MODIFIES KW_MODULE KW_MONTH
 %token KW_NATIONAL KW_NATURAL KW_NCHAR KW_NCLOB KW_NVARCHAR KW_NEW KW_NEXT KW_NO
 %token KW_NOCYCLE KW_NONE KW_NOT KW_NULL KW_NULLIF KW_NULLS KW_NUMERIC
@@ -88,17 +88,17 @@ AstNode *parsed_ast = NULL;
 %token KW_ORDER KW_OUT KW_OUTER KW_OVERLAPS
 %token KW_PARTIAL KW_POSITION KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PRIVILEGES KW_PROCEDURE KW_PUBLIC
 %token KW_READ KW_READS KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
-%token KW_RELATIVE KW_RELEASE KW_RENAME KW_REPEAT KW_RESTART KW_RESTRICT KW_RESULT KW_RETURN
+%token KW_RELATIVE KW_RELEASE KW_RENAME KW_REPEAT KW_RESIGNAL KW_RESTART KW_RESTRICT KW_RESULT KW_RETURN
 %token KW_RETURNS KW_REVOKE KW_RIGHT KW_ROLE KW_ROLLBACK KW_ROLLUP
 %token KW_ROUTINE KW_ROW KW_ROWS
 %token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SECURITY KW_SELECT KW_SENSITIVE
-%token KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIMILAR KW_SMALLINT
-%token KW_SOME KW_SPECIFIC KW_SQL KW_START KW_STATEMENT KW_SUBSTRING KW_SUM
+%token KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIGNAL KW_SIMILAR KW_SMALLINT
+%token KW_SOME KW_SPECIFIC KW_SQL KW_SQLEXCEPTION KW_SQLSTATE KW_SQLWARNING KW_START KW_STATEMENT KW_SUBSTRING KW_SUM
 %token KW_SYSTEM_USER
 %token KW_TABLE KW_TEMPORARY KW_THEN KW_TIME KW_TIMESTAMP KW_TIMEZONE_HOUR
 %token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TREAT
 %token KW_TRIGGER KW_TRIM KW_TRUE
-%token KW_UNDER KW_UNION KW_UNIQUE KW_UNKNOWN KW_UNNEST KW_UPDATE KW_UPPER
+%token KW_UNDER KW_UNDO KW_UNION KW_UNIQUE KW_UNKNOWN KW_UNNEST KW_UNTIL KW_UPDATE KW_UPPER
 %token KW_USAGE KW_USER KW_USING
 %token KW_VALUE KW_VALUES KW_VARCHAR KW_VARYING KW_VIEW
 %token KW_WHEN KW_WHENEVER KW_WHERE KW_WHILE KW_WITH KW_WITHIN KW_WITHOUT
@@ -152,7 +152,10 @@ AstNode *parsed_ast = NULL;
 %type <node> create_procedure_stmt create_function_stmt drop_procedure_stmt drop_function_stmt
 %type <node> call_stmt return_stmt param_decl routine_body
 %type <list> param_list_opt param_list routine_characteristics
-%type <sval> param_mode
+%type <sval> param_mode handler_type
+%type <node> if_stmt while_stmt loop_stmt repeat_stmt leave_stmt iterate_stmt
+%type <node> declare_handler_stmt signal_stmt resignal_stmt elseif_clause condition_value
+%type <list> elseif_list_opt condition_list
 %type <node> privilege object_type grantee
 %type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
 %type <list> stmt_list select_list select_item_list from_list expr_list column_list
@@ -248,6 +251,24 @@ stmt
     | call_stmt
         { $$ = $1; }
     | return_stmt
+        { $$ = $1; }
+    | if_stmt
+        { $$ = $1; }
+    | while_stmt
+        { $$ = $1; }
+    | loop_stmt
+        { $$ = $1; }
+    | repeat_stmt
+        { $$ = $1; }
+    | leave_stmt
+        { $$ = $1; }
+    | iterate_stmt
+        { $$ = $1; }
+    | declare_handler_stmt
+        { $$ = $1; }
+    | signal_stmt
+        { $$ = $1; }
+    | resignal_stmt
         { $$ = $1; }
     | commit_stmt
         { $$ = $1; }
@@ -1856,6 +1877,108 @@ drop_function_stmt
         { $$ = ast_drop_function($3->data.ident.name, true); }
     | KW_DROP KW_FUNCTION qualified_name KW_RESTRICT
         { $$ = ast_drop_function($3->data.ident.name, false); }
+    ;
+
+/* ========== Control Flow Statements ========== */
+
+if_stmt
+    : KW_IF scalar_expr KW_THEN stmt_list elseif_list_opt KW_ELSE stmt_list KW_END KW_IF
+        { $$ = ast_if_stmt($2, ast_stmt_list($4), $5, ast_stmt_list($7)); }
+    | KW_IF scalar_expr KW_THEN stmt_list elseif_list_opt KW_END KW_IF
+        { $$ = ast_if_stmt($2, ast_stmt_list($4), $5, NULL); }
+    ;
+
+elseif_list_opt
+    : /* empty */
+        { $$ = NULL; }
+    | elseif_list_opt elseif_clause
+        { if ($1 == NULL) $$ = ast_list_single($2); else { ast_list_append($1, $2); $$ = $1; } }
+    ;
+
+elseif_clause
+    : KW_ELSEIF scalar_expr KW_THEN stmt_list
+        { $$ = ast_elseif_clause($2, ast_stmt_list($4)); }
+    ;
+
+while_stmt
+    : KW_WHILE scalar_expr KW_DO stmt_list KW_END KW_WHILE
+        { $$ = ast_while_stmt(NULL, $2, ast_stmt_list($4)); }
+    | identifier ':' KW_WHILE scalar_expr KW_DO stmt_list KW_END KW_WHILE identifier
+        { $$ = ast_while_stmt($1, $4, ast_stmt_list($6)); free($1); free($9); }
+    ;
+
+loop_stmt
+    : KW_LOOP stmt_list KW_END KW_LOOP
+        { $$ = ast_loop_stmt(NULL, ast_stmt_list($2)); }
+    | identifier ':' KW_LOOP stmt_list KW_END KW_LOOP identifier
+        { $$ = ast_loop_stmt($1, ast_stmt_list($4)); free($1); free($7); }
+    ;
+
+repeat_stmt
+    : KW_REPEAT stmt_list KW_UNTIL scalar_expr KW_END KW_REPEAT
+        { $$ = ast_repeat_stmt(NULL, ast_stmt_list($2), $4); }
+    | identifier ':' KW_REPEAT stmt_list KW_UNTIL scalar_expr KW_END KW_REPEAT identifier
+        { $$ = ast_repeat_stmt($1, ast_stmt_list($4), $6); free($1); free($9); }
+    ;
+
+leave_stmt
+    : KW_LEAVE identifier
+        { $$ = ast_leave_stmt($2); free($2); }
+    ;
+
+iterate_stmt
+    : KW_ITERATE identifier
+        { $$ = ast_iterate_stmt($2); free($2); }
+    ;
+
+declare_handler_stmt
+    : KW_DECLARE handler_type KW_HANDLER KW_FOR condition_list stmt
+        { $$ = ast_declare_handler($2, $5, $6); }
+    ;
+
+handler_type
+    : KW_CONTINUE
+        { $$ = "CONTINUE"; }
+    | KW_EXIT
+        { $$ = "EXIT"; }
+    | KW_UNDO
+        { $$ = "UNDO"; }
+    ;
+
+condition_list
+    : condition_value
+        { $$ = ast_list_single($1); }
+    | condition_list ',' condition_value
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+condition_value
+    : KW_SQLSTATE STRING_LITERAL
+        { $$ = ast_string_lit($2); free($2); }
+    | KW_SQLEXCEPTION
+        { $$ = ast_ident("SQLEXCEPTION"); }
+    | KW_SQLWARNING
+        { $$ = ast_ident("SQLWARNING"); }
+    | KW_NOT KW_FOUND
+        { $$ = ast_ident("NOT FOUND"); }
+    | identifier
+        { $$ = ast_ident($1); free($1); }
+    ;
+
+signal_stmt
+    : KW_SIGNAL KW_SQLSTATE STRING_LITERAL
+        { $$ = ast_signal_stmt(NULL, $3); free($3); }
+    | KW_SIGNAL identifier
+        { $$ = ast_signal_stmt($2, NULL); free($2); }
+    ;
+
+resignal_stmt
+    : KW_RESIGNAL
+        { $$ = ast_resignal_stmt(NULL, NULL); }
+    | KW_RESIGNAL KW_SQLSTATE STRING_LITERAL
+        { $$ = ast_resignal_stmt(NULL, $3); free($3); }
+    | KW_RESIGNAL identifier
+        { $$ = ast_resignal_stmt($2, NULL); free($2); }
     ;
 
 %%

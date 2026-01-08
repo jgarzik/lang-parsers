@@ -202,6 +202,11 @@ typedef enum {
     AST_CREATE_PROCEDURE, AST_CREATE_FUNCTION, AST_DROP_PROCEDURE, AST_DROP_FUNCTION,
     AST_PARAM_DECL, AST_CALL, AST_RETURN_STMT,
 
+    /* Control Flow */
+    AST_IF_STMT, AST_ELSEIF_CLAUSE, AST_LOOP_STMT, AST_WHILE_STMT, AST_REPEAT_STMT,
+    AST_LEAVE_STMT, AST_ITERATE_STMT,
+    AST_DECLARE_HANDLER, AST_SIGNAL_STMT, AST_RESIGNAL_STMT,
+
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
@@ -528,6 +533,51 @@ struct AstNode {
             AstNode *expr;
         } return_stmt;
 
+        /* Control Flow */
+        struct {
+            AstNode *condition;
+            AstNode *then_body;
+            AstList *elseif_clauses;
+            AstNode *else_body;
+        } if_stmt;
+        struct {
+            AstNode *condition;
+            AstNode *body;
+        } elseif_clause;
+        struct {
+            char *label;
+            AstNode *body;
+        } loop_stmt;
+        struct {
+            char *label;
+            AstNode *condition;
+            AstNode *body;
+        } while_stmt;
+        struct {
+            char *label;
+            AstNode *body;
+            AstNode *condition;
+        } repeat_stmt;
+        struct {
+            char *label;
+        } leave_stmt;
+        struct {
+            char *label;
+        } iterate_stmt;
+        struct {
+            const char *handler_type;  /* CONTINUE, EXIT, UNDO */
+            AstList *conditions;
+            AstNode *action;
+        } declare_handler;
+        struct {
+            char *condition_name;
+            char *sqlstate;
+        } signal_stmt;
+        struct {
+            char *condition_name;
+            char *sqlstate;
+        } resignal_stmt;
+
         /* Transaction statements */
         struct { char *savepoint_name; } savepoint;
         struct { bool and_chain; } commit;
@@ -705,6 +755,18 @@ AstNode *ast_drop_function(const char *name, bool cascade);
 AstNode *ast_param_decl(const char *mode, const char *name, AstNode *data_type);
 AstNode *ast_call_stmt(AstNode *routine_name, AstList *args);
 AstNode *ast_return_stmt(AstNode *expr);
+
+/* Control Flow */
+AstNode *ast_if_stmt(AstNode *condition, AstNode *then_body, AstList *elseif_clauses, AstNode *else_body);
+AstNode *ast_elseif_clause(AstNode *condition, AstNode *body);
+AstNode *ast_loop_stmt(const char *label, AstNode *body);
+AstNode *ast_while_stmt(const char *label, AstNode *condition, AstNode *body);
+AstNode *ast_repeat_stmt(const char *label, AstNode *body, AstNode *condition);
+AstNode *ast_leave_stmt(const char *label);
+AstNode *ast_iterate_stmt(const char *label);
+AstNode *ast_declare_handler(const char *handler_type, AstList *conditions, AstNode *action);
+AstNode *ast_signal_stmt(const char *condition_name, const char *sqlstate);
+AstNode *ast_resignal_stmt(const char *condition_name, const char *sqlstate);
 
 /* ========== Transaction Constructors ========== */
 

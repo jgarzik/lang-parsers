@@ -934,6 +934,81 @@ AstNode *ast_return_stmt(AstNode *expr) {
     return n;
 }
 
+/* ========== Control Flow Constructors ========== */
+
+AstNode *ast_if_stmt(AstNode *condition, AstNode *then_body, AstList *elseif_clauses, AstNode *else_body) {
+    AstNode *n = alloc_node(AST_IF_STMT);
+    n->data.if_stmt.condition = condition;
+    n->data.if_stmt.then_body = then_body;
+    n->data.if_stmt.elseif_clauses = elseif_clauses;
+    n->data.if_stmt.else_body = else_body;
+    return n;
+}
+
+AstNode *ast_elseif_clause(AstNode *condition, AstNode *body) {
+    AstNode *n = alloc_node(AST_ELSEIF_CLAUSE);
+    n->data.elseif_clause.condition = condition;
+    n->data.elseif_clause.body = body;
+    return n;
+}
+
+AstNode *ast_loop_stmt(const char *label, AstNode *body) {
+    AstNode *n = alloc_node(AST_LOOP_STMT);
+    n->data.loop_stmt.label = label ? strdup(label) : NULL;
+    n->data.loop_stmt.body = body;
+    return n;
+}
+
+AstNode *ast_while_stmt(const char *label, AstNode *condition, AstNode *body) {
+    AstNode *n = alloc_node(AST_WHILE_STMT);
+    n->data.while_stmt.label = label ? strdup(label) : NULL;
+    n->data.while_stmt.condition = condition;
+    n->data.while_stmt.body = body;
+    return n;
+}
+
+AstNode *ast_repeat_stmt(const char *label, AstNode *body, AstNode *condition) {
+    AstNode *n = alloc_node(AST_REPEAT_STMT);
+    n->data.repeat_stmt.label = label ? strdup(label) : NULL;
+    n->data.repeat_stmt.body = body;
+    n->data.repeat_stmt.condition = condition;
+    return n;
+}
+
+AstNode *ast_leave_stmt(const char *label) {
+    AstNode *n = alloc_node(AST_LEAVE_STMT);
+    n->data.leave_stmt.label = strdup(label);
+    return n;
+}
+
+AstNode *ast_iterate_stmt(const char *label) {
+    AstNode *n = alloc_node(AST_ITERATE_STMT);
+    n->data.iterate_stmt.label = strdup(label);
+    return n;
+}
+
+AstNode *ast_declare_handler(const char *handler_type, AstList *conditions, AstNode *action) {
+    AstNode *n = alloc_node(AST_DECLARE_HANDLER);
+    n->data.declare_handler.handler_type = handler_type;
+    n->data.declare_handler.conditions = conditions;
+    n->data.declare_handler.action = action;
+    return n;
+}
+
+AstNode *ast_signal_stmt(const char *condition_name, const char *sqlstate) {
+    AstNode *n = alloc_node(AST_SIGNAL_STMT);
+    n->data.signal_stmt.condition_name = condition_name ? strdup(condition_name) : NULL;
+    n->data.signal_stmt.sqlstate = sqlstate ? strdup(sqlstate) : NULL;
+    return n;
+}
+
+AstNode *ast_resignal_stmt(const char *condition_name, const char *sqlstate) {
+    AstNode *n = alloc_node(AST_RESIGNAL_STMT);
+    n->data.resignal_stmt.condition_name = condition_name ? strdup(condition_name) : NULL;
+    n->data.resignal_stmt.sqlstate = sqlstate ? strdup(sqlstate) : NULL;
+    return n;
+}
+
 /* ========== Transaction Constructors ========== */
 
 AstNode *ast_commit(bool and_chain) {
@@ -1114,6 +1189,16 @@ const char *ast_kind_name(AstKind kind) {
     case AST_PARAM_DECL: return "PARAM_DECL";
     case AST_CALL: return "CALL";
     case AST_RETURN_STMT: return "RETURN";
+    case AST_IF_STMT: return "IF";
+    case AST_ELSEIF_CLAUSE: return "ELSEIF";
+    case AST_LOOP_STMT: return "LOOP";
+    case AST_WHILE_STMT: return "WHILE";
+    case AST_REPEAT_STMT: return "REPEAT";
+    case AST_LEAVE_STMT: return "LEAVE";
+    case AST_ITERATE_STMT: return "ITERATE";
+    case AST_DECLARE_HANDLER: return "DECLARE_HANDLER";
+    case AST_SIGNAL_STMT: return "SIGNAL";
+    case AST_RESIGNAL_STMT: return "RESIGNAL";
     case AST_COMMIT: return "COMMIT";
     case AST_ROLLBACK: return "ROLLBACK";
     case AST_SAVEPOINT: return "SAVEPOINT";
@@ -1830,6 +1915,94 @@ void ast_print(AstNode *node, int indent) {
         printf("\n");
         if (node->data.return_stmt.expr) {
             ast_print(node->data.return_stmt.expr, indent + 1);
+        }
+        break;
+    case AST_IF_STMT:
+        printf("\n");
+        if (node->data.if_stmt.condition) {
+            print_indent(indent + 1); printf("CONDITION:\n");
+            ast_print(node->data.if_stmt.condition, indent + 2);
+        }
+        if (node->data.if_stmt.then_body) {
+            print_indent(indent + 1); printf("THEN:\n");
+            ast_print(node->data.if_stmt.then_body, indent + 2);
+        }
+        if (node->data.if_stmt.elseif_clauses) {
+            print_list(node->data.if_stmt.elseif_clauses, indent + 1);
+        }
+        if (node->data.if_stmt.else_body) {
+            print_indent(indent + 1); printf("ELSE:\n");
+            ast_print(node->data.if_stmt.else_body, indent + 2);
+        }
+        break;
+    case AST_ELSEIF_CLAUSE:
+        printf("\n");
+        if (node->data.elseif_clause.condition) {
+            print_indent(indent + 1); printf("CONDITION:\n");
+            ast_print(node->data.elseif_clause.condition, indent + 2);
+        }
+        if (node->data.elseif_clause.body) {
+            print_indent(indent + 1); printf("BODY:\n");
+            ast_print(node->data.elseif_clause.body, indent + 2);
+        }
+        break;
+    case AST_LOOP_STMT:
+        printf(": %s\n", node->data.loop_stmt.label ? node->data.loop_stmt.label : "(unlabeled)");
+        if (node->data.loop_stmt.body) {
+            ast_print(node->data.loop_stmt.body, indent + 1);
+        }
+        break;
+    case AST_WHILE_STMT:
+        printf(": %s\n", node->data.while_stmt.label ? node->data.while_stmt.label : "(unlabeled)");
+        if (node->data.while_stmt.condition) {
+            print_indent(indent + 1); printf("CONDITION:\n");
+            ast_print(node->data.while_stmt.condition, indent + 2);
+        }
+        if (node->data.while_stmt.body) {
+            print_indent(indent + 1); printf("BODY:\n");
+            ast_print(node->data.while_stmt.body, indent + 2);
+        }
+        break;
+    case AST_REPEAT_STMT:
+        printf(": %s\n", node->data.repeat_stmt.label ? node->data.repeat_stmt.label : "(unlabeled)");
+        if (node->data.repeat_stmt.body) {
+            print_indent(indent + 1); printf("BODY:\n");
+            ast_print(node->data.repeat_stmt.body, indent + 2);
+        }
+        if (node->data.repeat_stmt.condition) {
+            print_indent(indent + 1); printf("UNTIL:\n");
+            ast_print(node->data.repeat_stmt.condition, indent + 2);
+        }
+        break;
+    case AST_LEAVE_STMT:
+        printf(": %s\n", node->data.leave_stmt.label);
+        break;
+    case AST_ITERATE_STMT:
+        printf(": %s\n", node->data.iterate_stmt.label);
+        break;
+    case AST_DECLARE_HANDLER:
+        printf(": %s\n", node->data.declare_handler.handler_type);
+        if (node->data.declare_handler.action) {
+            print_indent(indent + 1); printf("ACTION:\n");
+            ast_print(node->data.declare_handler.action, indent + 2);
+        }
+        break;
+    case AST_SIGNAL_STMT:
+        if (node->data.signal_stmt.sqlstate) {
+            printf(": SQLSTATE '%s'\n", node->data.signal_stmt.sqlstate);
+        } else if (node->data.signal_stmt.condition_name) {
+            printf(": %s\n", node->data.signal_stmt.condition_name);
+        } else {
+            printf("\n");
+        }
+        break;
+    case AST_RESIGNAL_STMT:
+        if (node->data.resignal_stmt.sqlstate) {
+            printf(": SQLSTATE '%s'\n", node->data.resignal_stmt.sqlstate);
+        } else if (node->data.resignal_stmt.condition_name) {
+            printf(": %s\n", node->data.resignal_stmt.condition_name);
+        } else {
+            printf("\n");
         }
         break;
     case AST_COMMIT:

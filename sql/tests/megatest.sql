@@ -1064,4 +1064,90 @@ DROP FUNCTION double_it;
 DROP FUNCTION calc_tax CASCADE;
 DROP FUNCTION old_func RESTRICT;
 
+-- ========================================
+-- CONTROL FLOW STATEMENTS
+-- ========================================
+
+-- Simple IF statement
+IF x > 0 THEN
+  SELECT 1
+END IF;
+
+-- IF with ELSE
+IF x > 0 THEN
+  SELECT 1
+ELSE
+  SELECT 0
+END IF;
+
+-- IF with ELSEIF
+IF x > 10 THEN
+  SELECT 'large'
+ELSEIF x > 5 THEN
+  SELECT 'medium'
+ELSEIF x > 0 THEN
+  SELECT 'small'
+ELSE
+  SELECT 'zero or negative'
+END IF;
+
+-- WHILE loop
+WHILE i < 10 DO
+  SELECT i
+END WHILE;
+
+-- Labeled WHILE loop
+myloop: WHILE i < 10 DO
+  SELECT i
+END WHILE myloop;
+
+-- Simple LOOP
+LOOP
+  SELECT 1
+END LOOP;
+
+-- Labeled LOOP
+infinite: LOOP
+  SELECT 1
+END LOOP infinite;
+
+-- REPEAT loop
+REPEAT
+  SELECT i
+UNTIL i > 10
+END REPEAT;
+
+-- Labeled REPEAT
+countdown: REPEAT
+  SELECT i
+UNTIL i = 0
+END REPEAT countdown;
+
+-- LEAVE statement
+LEAVE myloop;
+LEAVE outer_loop;
+
+-- ITERATE statement
+ITERATE myloop;
+ITERATE inner_loop;
+
+-- Exception handlers
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'error';
+DECLARE EXIT HANDLER FOR SQLWARNING SELECT 'warning';
+DECLARE UNDO HANDLER FOR NOT FOUND SELECT 'not found';
+DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' SELECT 'custom error';
+DECLARE EXIT HANDLER FOR my_condition SELECT 'custom condition';
+
+-- Multiple conditions in handler
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION, SQLWARNING SELECT 'any problem';
+
+-- SIGNAL statements
+SIGNAL SQLSTATE '45000';
+SIGNAL my_error_condition;
+
+-- RESIGNAL statements
+RESIGNAL;
+RESIGNAL SQLSTATE '45001';
+RESIGNAL my_other_condition;
+
 -- End of megatest
