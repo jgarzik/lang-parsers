@@ -43,6 +43,7 @@ AstNode *parsed_ast = NULL;
     GroupingType gtype;
     IsolationLevel isolevel;
     TxAccessMode txmode;
+    Deferrability deferrability;
     int ival_small;
     bool bval;
 }
@@ -192,6 +193,7 @@ AstNode *parsed_ast = NULL;
 %type <bval> opt_all_distinct opt_recursive set_quantifier_opt
 %type <bval> opt_asc_desc opt_cascade
 %type <ival_small> nulls_option
+%type <deferrability> deferrability_clause
 
 %start sql_script
 
@@ -381,7 +383,11 @@ query_body
     : query_term
         { $$ = $1; }
     | query_body set_op opt_all_distinct query_term
-        { $$ = ast_set_op($2, $3, $1, $4); }
+        { $$ = ast_set_op($2, $3, false, NULL, $1, $4); }
+    | query_body set_op opt_all_distinct KW_CORRESPONDING query_term
+        { $$ = ast_set_op($2, $3, true, NULL, $1, $5); }
+    | query_body set_op opt_all_distinct KW_CORRESPONDING KW_BY '(' identifier_list ')' query_term
+        { $$ = ast_set_op($2, $3, true, $7, $1, $9); }
     ;
 
 set_op
@@ -418,7 +424,7 @@ simple_table
     | values_clause
         { $$ = $1; }
     | KW_TABLE table_name
-        { $$ = ast_select(false, false, ast_list_single(ast_select_item(ast_star(), NULL)), NULL, ast_from(ast_list_single(ast_table_ref($2, NULL, NULL))), NULL, NULL, NULL); }
+        { $$ = ast_select(false, false, ast_list_single(ast_select_item(ast_star(), NULL)), NULL, ast_from(ast_list_single(ast_table_ref($2, NULL, NULL, false))), NULL, NULL, NULL, NULL); }
     ;
 
 values_clause
@@ -450,7 +456,8 @@ select_stmt
                             $4 ? ((AstNode*)$4)->data.select_stmt.from : NULL,
                             $4 ? ((AstNode*)$4)->data.select_stmt.where : NULL,
                             $4 ? ((AstNode*)$4)->data.select_stmt.group_by : NULL,
-                            $4 ? ((AstNode*)$4)->data.select_stmt.having : NULL);
+                            $4 ? ((AstNode*)$4)->data.select_stmt.having : NULL,
+                            $4 ? ((AstNode*)$4)->data.select_stmt.window_defs : NULL);
         }
     | KW_SELECT set_quantifier_opt select_list KW_INTO identifier_list table_expr
         {
@@ -459,10 +466,11 @@ select_stmt
                             $6 ? ((AstNode*)$6)->data.select_stmt.from : NULL,
                             $6 ? ((AstNode*)$6)->data.select_stmt.where : NULL,
                             $6 ? ((AstNode*)$6)->data.select_stmt.group_by : NULL,
-                            $6 ? ((AstNode*)$6)->data.select_stmt.having : NULL);
+                            $6 ? ((AstNode*)$6)->data.select_stmt.having : NULL,
+                            $6 ? ((AstNode*)$6)->data.select_stmt.window_defs : NULL);
         }
     | KW_SELECT set_quantifier_opt select_list
-        { $$ = ast_select($2, false, $3, NULL, NULL, NULL, NULL, NULL); }
+        { $$ = ast_select($2, false, $3, NULL, NULL, NULL, NULL, NULL, NULL); }
     ;
 
 set_quantifier_opt
@@ -517,42 +525,76 @@ opt_alias
     ;
 
 /*
- * table_expr - FROM clause with optional WHERE, GROUP BY, HAVING
+ * table_expr - FROM clause with optional WHERE, GROUP BY, HAVING, WINDOW
  * Uses explicit enumeration to avoid conflicts from empty alternatives.
  * Order matters: longest rules first.
  */
 table_expr
-    : from_clause KW_WHERE scalar_expr KW_GROUP KW_BY grouping_list KW_HAVING scalar_expr
+    /* With WINDOW clause */
+    : from_clause KW_WHERE scalar_expr KW_GROUP KW_BY grouping_list KW_HAVING scalar_expr KW_WINDOW window_def_list
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), ast_group_by($6), ast_having($8));
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), ast_group_by($6), ast_having($8), $10);
+        }
+    | from_clause KW_WHERE scalar_expr KW_GROUP KW_BY grouping_list KW_WINDOW window_def_list
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), ast_group_by($6), NULL, $8);
+        }
+    | from_clause KW_WHERE scalar_expr KW_HAVING scalar_expr KW_WINDOW window_def_list
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), NULL, ast_having($5), $7);
+        }
+    | from_clause KW_WHERE scalar_expr KW_WINDOW window_def_list
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), NULL, NULL, $5);
+        }
+    | from_clause KW_GROUP KW_BY grouping_list KW_HAVING scalar_expr KW_WINDOW window_def_list
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, ast_group_by($4), ast_having($6), $8);
+        }
+    | from_clause KW_GROUP KW_BY grouping_list KW_WINDOW window_def_list
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, ast_group_by($4), NULL, $6);
+        }
+    | from_clause KW_HAVING scalar_expr KW_WINDOW window_def_list
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, NULL, ast_having($3), $5);
+        }
+    | from_clause KW_WINDOW window_def_list
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, NULL, NULL, $3);
+        }
+    /* Without WINDOW clause */
+    | from_clause KW_WHERE scalar_expr KW_GROUP KW_BY grouping_list KW_HAVING scalar_expr
+        {
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), ast_group_by($6), ast_having($8), NULL);
         }
     | from_clause KW_WHERE scalar_expr KW_GROUP KW_BY grouping_list
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), ast_group_by($6), NULL);
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), ast_group_by($6), NULL, NULL);
         }
     | from_clause KW_WHERE scalar_expr KW_HAVING scalar_expr
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), NULL, ast_having($5));
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), NULL, ast_having($5), NULL);
         }
     | from_clause KW_WHERE scalar_expr
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), NULL, NULL);
+            $$ = ast_select(false, false, NULL, NULL, $1, ast_where($3), NULL, NULL, NULL);
         }
     | from_clause KW_GROUP KW_BY grouping_list KW_HAVING scalar_expr
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, NULL, ast_group_by($4), ast_having($6));
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, ast_group_by($4), ast_having($6), NULL);
         }
     | from_clause KW_GROUP KW_BY grouping_list
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, NULL, ast_group_by($4), NULL);
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, ast_group_by($4), NULL, NULL);
         }
     | from_clause KW_HAVING scalar_expr
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, NULL, NULL, ast_having($3));
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, NULL, ast_having($3), NULL);
         }
     | from_clause
         {
-            $$ = ast_select(false, false, NULL, NULL, $1, NULL, NULL, NULL);
+            $$ = ast_select(false, false, NULL, NULL, $1, NULL, NULL, NULL, NULL);
         }
     ;
 
@@ -579,13 +621,15 @@ table_ref
 
 table_primary
     : table_name opt_alias
-        { $$ = ast_table_ref($1, $2, NULL); if ($2) free($2); }
+        { $$ = ast_table_ref($1, $2, NULL, false); if ($2) free($2); }
+    | KW_ONLY '(' table_name ')' opt_alias
+        { $$ = ast_table_ref($3, $5, NULL, true); if ($5) free($5); }
     | '(' query_expr ')' KW_AS identifier opt_column_list
         { $$ = ast_derived_table($2, $5, $6); free($5); }
     | '(' query_expr ')' identifier opt_column_list
         { $$ = ast_derived_table($2, $4, $5); free($4); }
     | KW_LATERAL '(' query_expr ')' KW_AS identifier
-        { $$ = ast_table_ref(ast_lateral($3), $6, NULL); free($6); }
+        { $$ = ast_table_ref(ast_lateral($3), $6, NULL, false); free($6); }
     | '(' joined_table ')'
         { $$ = $2; }
     ;
@@ -1499,9 +1543,13 @@ insert_stmt
 
 update_stmt
     : KW_UPDATE table_name KW_SET set_clause_list where_clause
-        { $$ = ast_update($2, $4, $5, NULL); }
+        { $$ = ast_update($2, $4, $5, NULL, false); }
     | KW_UPDATE table_name KW_SET set_clause_list KW_WHERE KW_CURRENT KW_OF identifier
-        { $$ = ast_update($2, $4, NULL, $8); free($8); }
+        { $$ = ast_update($2, $4, NULL, $8, false); free($8); }
+    | KW_UPDATE KW_ONLY '(' table_name ')' KW_SET set_clause_list where_clause
+        { $$ = ast_update($4, $7, $8, NULL, true); }
+    | KW_UPDATE KW_ONLY '(' table_name ')' KW_SET set_clause_list KW_WHERE KW_CURRENT KW_OF identifier
+        { $$ = ast_update($4, $7, NULL, $11, true); free($11); }
     ;
 
 set_clause_list
@@ -1518,9 +1566,13 @@ set_clause
 
 delete_stmt
     : KW_DELETE KW_FROM table_name where_clause
-        { $$ = ast_delete($3, $4, NULL); }
+        { $$ = ast_delete($3, $4, NULL, false); }
     | KW_DELETE KW_FROM table_name KW_WHERE KW_CURRENT KW_OF identifier
-        { $$ = ast_delete($3, NULL, $7); free($7); }
+        { $$ = ast_delete($3, NULL, $7, false); free($7); }
+    | KW_DELETE KW_FROM KW_ONLY '(' table_name ')' where_clause
+        { $$ = ast_delete($5, $7, NULL, true); }
+    | KW_DELETE KW_FROM KW_ONLY '(' table_name ')' KW_WHERE KW_CURRENT KW_OF identifier
+        { $$ = ast_delete($5, NULL, $10, true); free($10); }
     ;
 
 /* ========== DDL Statements ========== */
@@ -1575,16 +1627,35 @@ column_constraint
         { $$ = ast_not_null_constraint(); }
     | KW_NULL
         { $$ = ast_null_lit(); }
+    /* PRIMARY KEY with deferrability (no NOT DEFERRABLE to avoid conflict with NOT NULL) */
     | KW_PRIMARY KW_KEY
-        { $$ = ast_primary_key(NULL, NULL); }
+        { $$ = ast_primary_key(NULL, NULL, DEFER_NOT_SPECIFIED); }
+    | KW_PRIMARY KW_KEY KW_DEFERRABLE
+        { $$ = ast_primary_key(NULL, NULL, DEFER_DEFERRABLE_IMMEDIATE); }
+    | KW_PRIMARY KW_KEY KW_DEFERRABLE KW_INITIALLY KW_IMMEDIATE
+        { $$ = ast_primary_key(NULL, NULL, DEFER_DEFERRABLE_IMMEDIATE); }
+    | KW_PRIMARY KW_KEY KW_DEFERRABLE KW_INITIALLY KW_DEFERRED
+        { $$ = ast_primary_key(NULL, NULL, DEFER_DEFERRABLE_DEFERRED); }
+    /* UNIQUE with deferrability (no NOT DEFERRABLE to avoid conflict with NOT NULL) */
     | KW_UNIQUE
-        { $$ = ast_unique_constraint(NULL, NULL); }
-    | KW_CHECK '(' scalar_expr ')'
-        { $$ = ast_check_constraint($3, NULL); }
+        { $$ = ast_unique_constraint(NULL, NULL, DEFER_NOT_SPECIFIED); }
+    | KW_UNIQUE KW_DEFERRABLE
+        { $$ = ast_unique_constraint(NULL, NULL, DEFER_DEFERRABLE_IMMEDIATE); }
+    | KW_UNIQUE KW_DEFERRABLE KW_INITIALLY KW_IMMEDIATE
+        { $$ = ast_unique_constraint(NULL, NULL, DEFER_DEFERRABLE_IMMEDIATE); }
+    | KW_UNIQUE KW_DEFERRABLE KW_INITIALLY KW_DEFERRED
+        { $$ = ast_unique_constraint(NULL, NULL, DEFER_DEFERRABLE_DEFERRED); }
+    /* CHECK constraint - uses deferrability_clause since no conflict here */
+    | KW_CHECK '(' scalar_expr ')' deferrability_clause
+        { $$ = ast_check_constraint($3, NULL, $5); }
     | default_clause
         { $$ = $1; }
-    | references_clause
-        { $$ = $1; }
+    /* REFERENCES - uses deferrability_clause since no conflict here */
+    | references_clause deferrability_clause
+        {
+            $1->data.fk_constraint.deferrability = $2;
+            $$ = $1;
+        }
     | KW_CONSTRAINT identifier column_constraint
         { $$ = ast_table_constraint($2, $3); free($2); }
     ;
@@ -1608,11 +1679,11 @@ default_clause
 
 references_clause
     : KW_REFERENCES table_name
-        { $$ = ast_references($2, NULL, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION); }
+        { $$ = ast_references($2, NULL, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, DEFER_NOT_SPECIFIED); }
     | KW_REFERENCES table_name '(' identifier_list ')'
-        { $$ = ast_references($2, $4, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION); }
+        { $$ = ast_references($2, $4, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, DEFER_NOT_SPECIFIED); }
     | KW_REFERENCES table_name '(' identifier_list ')' ref_actions
-        { $$ = ast_references($2, $4, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION); }
+        { $$ = ast_references($2, $4, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, DEFER_NOT_SPECIFIED); }
     ;
 
 ref_actions
@@ -1638,17 +1709,30 @@ ref_action
         { $$ = REF_NO_ACTION; }
     ;
 
+deferrability_clause
+    : /* empty */ %prec EMPTY_CLAUSE_PREC
+        { $$ = DEFER_NOT_SPECIFIED; }
+    | KW_NOT KW_DEFERRABLE
+        { $$ = DEFER_NOT_DEFERRABLE; }
+    | KW_DEFERRABLE
+        { $$ = DEFER_DEFERRABLE_IMMEDIATE; }
+    | KW_DEFERRABLE KW_INITIALLY KW_IMMEDIATE
+        { $$ = DEFER_DEFERRABLE_IMMEDIATE; }
+    | KW_DEFERRABLE KW_INITIALLY KW_DEFERRED
+        { $$ = DEFER_DEFERRABLE_DEFERRED; }
+    ;
+
 table_constraint
-    : KW_PRIMARY KW_KEY '(' identifier_list ')'
-        { $$ = ast_primary_key($4, NULL); }
-    | KW_UNIQUE '(' identifier_list ')'
-        { $$ = ast_unique_constraint($3, NULL); }
-    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name
-        { $$ = ast_foreign_key($4, $7, NULL, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL); }
-    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name '(' identifier_list ')'
-        { $$ = ast_foreign_key($4, $7, $9, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL); }
-    | KW_CHECK '(' scalar_expr ')'
-        { $$ = ast_check_constraint($3, NULL); }
+    : KW_PRIMARY KW_KEY '(' identifier_list ')' deferrability_clause
+        { $$ = ast_primary_key($4, NULL, $6); }
+    | KW_UNIQUE '(' identifier_list ')' deferrability_clause
+        { $$ = ast_unique_constraint($3, NULL, $5); }
+    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name deferrability_clause
+        { $$ = ast_foreign_key($4, $7, NULL, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL, $8); }
+    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name '(' identifier_list ')' deferrability_clause
+        { $$ = ast_foreign_key($4, $7, $9, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL, $11); }
+    | KW_CHECK '(' scalar_expr ')' deferrability_clause
+        { $$ = ast_check_constraint($3, NULL, $5); }
     | KW_CONSTRAINT identifier table_constraint
         { $$ = ast_table_constraint($2, $3); free($2); }
     ;

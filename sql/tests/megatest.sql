@@ -433,6 +433,14 @@ SELECT a FROM t1 INTERSECT ALL SELECT a FROM t2;
 SELECT a FROM t1 EXCEPT SELECT a FROM t2;
 SELECT a FROM t1 EXCEPT ALL SELECT a FROM t2;
 
+-- CORRESPONDING clause (SQL:1999)
+SELECT a, b FROM t1 UNION CORRESPONDING SELECT a, b FROM t2;
+SELECT a, b FROM t1 UNION ALL CORRESPONDING SELECT a, b FROM t2;
+SELECT a, b FROM t1 INTERSECT CORRESPONDING SELECT a, b FROM t2;
+SELECT a, b FROM t1 EXCEPT CORRESPONDING SELECT a, b FROM t2;
+SELECT a, b, c FROM t1 UNION CORRESPONDING BY (a, b) SELECT a, b, c FROM t2;
+SELECT a, b, c FROM t1 INTERSECT ALL CORRESPONDING BY (col1, col2) SELECT a, b, c FROM t2;
+
 -- Multiple set operations
 SELECT a FROM t1
 UNION
@@ -500,6 +508,13 @@ DELETE FROM t WHERE status = 'obsolete';
 DELETE FROM t WHERE id IN (SELECT id FROM obsolete_items);
 DELETE FROM t WHERE NOT active AND created < DATE '2020-01-01';
 
+-- ONLY modifier for type hierarchies (SQL:1999)
+SELECT * FROM ONLY(employees);
+SELECT * FROM ONLY(typed_table) AS t;
+UPDATE ONLY(typed_table) SET name = 'test' WHERE id = 1;
+DELETE FROM ONLY(typed_table) WHERE id = 1;
+SELECT e.name FROM ONLY(employees) AS e JOIN departments d ON e.dept_id = d.id;
+
 -- ============================================================================
 -- CREATE TABLE
 -- ============================================================================
@@ -514,6 +529,16 @@ CREATE TABLE with_constraints (
     email VARCHAR(255) UNIQUE NOT NULL,
     age INTEGER CHECK (age >= 0),
     dept_id INTEGER REFERENCES departments(id)
+);
+
+-- DEFERRABLE constraints (SQL:1999)
+CREATE TABLE with_deferrable (
+    id INTEGER PRIMARY KEY DEFERRABLE,
+    val INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED,
+    parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY IMMEDIATE,
+    amount INTEGER CHECK (amount > 0) DEFERRABLE,
+    CONSTRAINT pk_def PRIMARY KEY (id) NOT DEFERRABLE,
+    CONSTRAINT fk_def FOREIGN KEY (parent_id) REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED
 );
 
 CREATE TABLE with_defaults (
@@ -1197,15 +1222,28 @@ SELECT name, salary, SUM(salary) OVER () AS total_salary FROM employees;
 SELECT name, salary, AVG(salary) OVER (PARTITION BY dept) AS dept_avg FROM employees;
 SELECT name, salary, MAX(salary) OVER (ORDER BY hire_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS max_so_far FROM employees;
 
--- FILTER clause (not yet implemented - aggregate OVER form needs work)
--- SELECT dept, COUNT(*) FILTER (WHERE salary > 50000) OVER (PARTITION BY dept) AS high_earners FROM employees;
+-- FILTER clause
+SELECT dept, COUNT(*) FILTER (WHERE salary > 50000) OVER (PARTITION BY dept) AS high_earners FROM employees;
 
--- Named windows (WINDOW clause in SELECT - not yet implemented)
--- SELECT name, salary,
---        SUM(salary) OVER w AS running_sum,
---        AVG(salary) OVER w AS running_avg
--- FROM employees
--- WINDOW w AS (PARTITION BY dept ORDER BY hire_date);
+-- Named windows (WINDOW clause in SELECT)
+SELECT name, salary,
+       SUM(salary) OVER w AS running_sum,
+       AVG(salary) OVER w AS running_avg
+FROM employees
+WINDOW w AS (PARTITION BY dept ORDER BY hire_date);
+
+-- Multiple named windows
+SELECT name, salary,
+       ROW_NUMBER() OVER w1 AS rn,
+       SUM(salary) OVER w2 AS dept_total
+FROM employees
+WINDOW w1 AS (ORDER BY hire_date),
+       w2 AS (PARTITION BY dept);
+
+-- WINDOW clause with various clauses
+SELECT * FROM t WHERE x > 0 GROUP BY y HAVING COUNT(*) > 1 WINDOW w AS (ORDER BY z);
+SELECT * FROM t WHERE x > 0 WINDOW w AS (PARTITION BY y);
+SELECT * FROM t GROUP BY y WINDOW w AS (ORDER BY z);
 
 -- Window reference by name
 SELECT name, ROW_NUMBER() OVER mywin AS rn FROM employees;

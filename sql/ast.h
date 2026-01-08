@@ -94,6 +94,15 @@ typedef enum {
     MATCH_SIMPLE, MATCH_PARTIAL, MATCH_FULL
 } MatchType;
 
+/* ========== Constraint Deferrability ========== */
+
+typedef enum {
+    DEFER_NOT_SPECIFIED,    /* No deferrability clause */
+    DEFER_NOT_DEFERRABLE,   /* NOT DEFERRABLE */
+    DEFER_DEFERRABLE_IMMEDIATE,  /* DEFERRABLE INITIALLY IMMEDIATE */
+    DEFER_DEFERRABLE_DEFERRED    /* DEFERRABLE INITIALLY DEFERRED */
+} Deferrability;
+
 /* ========== Trim Specification ========== */
 
 typedef enum {
@@ -370,7 +379,7 @@ struct AstNode {
         struct { AstNode *with_clause; AstNode *body; AstNode *order_by; } query;
 
         /* SELECT clause (into_targets for SELECT INTO) */
-        struct { bool is_distinct; bool is_all; AstList *items; AstList *into_targets; AstNode *from; AstNode *where; AstNode *group_by; AstNode *having; } select_stmt;
+        struct { bool is_distinct; bool is_all; AstList *items; AstList *into_targets; AstNode *from; AstNode *where; AstNode *group_by; AstNode *having; AstList *window_defs; } select_stmt;
 
         /* Select item: expr [AS alias] */
         struct { AstNode *expr; char *alias; } select_item;
@@ -378,8 +387,8 @@ struct AstNode {
         /* FROM clause */
         struct { AstList *tables; } from_clause;
 
-        /* Table reference: name [AS alias] */
-        struct { AstNode *table; char *alias; AstList *column_aliases; } table_ref;
+        /* Table reference: name [AS alias] with optional ONLY modifier */
+        struct { AstNode *table; char *alias; AstList *column_aliases; bool is_only; } table_ref;
 
         /* Derived table: (subquery) AS alias */
         struct { AstNode *subquery; char *alias; AstList *column_aliases; } derived_table;
@@ -418,7 +427,7 @@ struct AstNode {
         struct { char *name; AstList *column_names; AstNode *query; } cte;
 
         /* Set operation (UNION, INTERSECT, EXCEPT) */
-        struct { SetOpType op_type; bool is_all; AstNode *left; AstNode *right; } set_op;
+        struct { SetOpType op_type; bool is_all; bool is_corresponding; AstList *corresponding_columns; AstNode *left; AstNode *right; } set_op;
 
         /* VALUES clause */
         struct { AstList *rows; } values;
@@ -430,13 +439,13 @@ struct AstNode {
         struct { AstNode *table; AstList *columns; AstNode *source; } insert_stmt;
 
         /* UPDATE statement (cursor_name for positioned UPDATE: WHERE CURRENT OF) */
-        struct { AstNode *table; AstList *set_clauses; AstNode *where; char *cursor_name; } update_stmt;
+        struct { AstNode *table; AstList *set_clauses; AstNode *where; char *cursor_name; bool is_only; } update_stmt;
 
         /* SET clause */
         struct { AstNode *column; AstNode *value; } set_clause;
 
         /* DELETE statement (cursor_name for positioned DELETE: WHERE CURRENT OF) */
-        struct { AstNode *table; AstNode *where; char *cursor_name; } delete_stmt;
+        struct { AstNode *table; AstNode *where; char *cursor_name; bool is_only; } delete_stmt;
 
         /* CREATE TABLE */
         struct { AstNode *name; AstList *elements; bool is_temp; bool is_global; } create_table;
@@ -454,13 +463,13 @@ struct AstNode {
         struct { AstNode *value; } default_clause;
 
         /* Primary key / Unique constraint */
-        struct { AstList *columns; char *constraint_name; } pk_constraint;
+        struct { AstList *columns; char *constraint_name; Deferrability deferrability; } pk_constraint;
 
         /* Foreign key / References */
-        struct { AstList *columns; AstNode *ref_table; AstList *ref_columns; MatchType match_type; RefAction on_delete; RefAction on_update; char *constraint_name; } fk_constraint;
+        struct { AstList *columns; AstNode *ref_table; AstList *ref_columns; MatchType match_type; RefAction on_delete; RefAction on_update; char *constraint_name; Deferrability deferrability; } fk_constraint;
 
         /* Check constraint */
-        struct { AstNode *condition; char *constraint_name; } check_constraint;
+        struct { AstNode *condition; char *constraint_name; Deferrability deferrability; } check_constraint;
 
         /* Table constraint */
         struct { char *constraint_name; AstNode *constraint; } table_constraint;
@@ -890,10 +899,10 @@ AstNode *ast_scalar_subquery(AstNode *query);
 /* ========== Query Constructors ========== */
 
 AstNode *ast_query(AstNode *with_clause, AstNode *body, AstNode *order_by);
-AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstList *into_targets, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having);
+AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstList *into_targets, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having, AstList *window_defs);
 AstNode *ast_select_item(AstNode *expr, const char *alias);
 AstNode *ast_from(AstList *tables);
-AstNode *ast_table_ref(AstNode *table, const char *alias, AstList *column_aliases);
+AstNode *ast_table_ref(AstNode *table, const char *alias, AstList *column_aliases, bool is_only);
 AstNode *ast_derived_table(AstNode *subquery, const char *alias, AstList *column_aliases);
 AstNode *ast_lateral(AstNode *subquery);
 AstNode *ast_join(JoinType join_type, AstNode *left, AstNode *right, AstNode *condition);
@@ -907,16 +916,16 @@ AstNode *ast_order_by(AstList *specs);
 AstNode *ast_sort_spec(AstNode *expr, bool is_desc, bool nulls_first, bool nulls_last);
 AstNode *ast_with(bool is_recursive, AstList *ctes);
 AstNode *ast_cte(const char *name, AstList *column_names, AstNode *query);
-AstNode *ast_set_op(SetOpType op_type, bool is_all, AstNode *left, AstNode *right);
+AstNode *ast_set_op(SetOpType op_type, bool is_all, bool is_corresponding, AstList *corresponding_columns, AstNode *left, AstNode *right);
 AstNode *ast_values(AstList *rows);
 AstNode *ast_row(AstList *exprs);
 
 /* ========== DML Constructors ========== */
 
 AstNode *ast_insert(AstNode *table, AstList *columns, AstNode *source);
-AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where, const char *cursor_name);
+AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where, const char *cursor_name, bool is_only);
 AstNode *ast_set_clause(AstNode *column, AstNode *value);
-AstNode *ast_delete(AstNode *table, AstNode *where, const char *cursor_name);
+AstNode *ast_delete(AstNode *table, AstNode *where, const char *cursor_name, bool is_only);
 AstNode *ast_default_values(void);
 
 /* ========== DDL Constructors ========== */
@@ -928,11 +937,11 @@ AstNode *ast_data_type_array(AstNode *element_type, int array_size);
 AstNode *ast_interval_qual(IntervalField start_field, IntervalField end_field, int precision, int frac_precision);
 AstNode *ast_not_null_constraint(void);
 AstNode *ast_default_clause(AstNode *value);
-AstNode *ast_primary_key(AstList *columns, const char *constraint_name);
-AstNode *ast_unique_constraint(AstList *columns, const char *constraint_name);
-AstNode *ast_foreign_key(AstList *columns, AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update, const char *constraint_name);
-AstNode *ast_references(AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update);
-AstNode *ast_check_constraint(AstNode *condition, const char *constraint_name);
+AstNode *ast_primary_key(AstList *columns, const char *constraint_name, Deferrability deferrability);
+AstNode *ast_unique_constraint(AstList *columns, const char *constraint_name, Deferrability deferrability);
+AstNode *ast_foreign_key(AstList *columns, AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update, const char *constraint_name, Deferrability deferrability);
+AstNode *ast_references(AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update, Deferrability deferrability);
+AstNode *ast_check_constraint(AstNode *condition, const char *constraint_name, Deferrability deferrability);
 AstNode *ast_table_constraint(const char *name, AstNode *constraint);
 
 AstNode *ast_create_view(AstNode *name, AstList *columns, AstNode *query, bool with_check, bool is_recursive);

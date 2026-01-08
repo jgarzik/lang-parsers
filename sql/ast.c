@@ -443,7 +443,7 @@ AstNode *ast_query(AstNode *with_clause, AstNode *body, AstNode *order_by) {
     return n;
 }
 
-AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstList *into_targets, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having) {
+AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstList *into_targets, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having, AstList *window_defs) {
     AstNode *n = alloc_node(AST_SELECT);
     n->data.select_stmt.is_distinct = is_distinct;
     n->data.select_stmt.is_all = is_all;
@@ -453,6 +453,7 @@ AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstList *into
     n->data.select_stmt.where = where;
     n->data.select_stmt.group_by = group_by;
     n->data.select_stmt.having = having;
+    n->data.select_stmt.window_defs = window_defs;
     return n;
 }
 
@@ -469,11 +470,12 @@ AstNode *ast_from(AstList *tables) {
     return n;
 }
 
-AstNode *ast_table_ref(AstNode *table, const char *alias, AstList *column_aliases) {
+AstNode *ast_table_ref(AstNode *table, const char *alias, AstList *column_aliases, bool is_only) {
     AstNode *n = alloc_node(AST_TABLE_REF);
     n->data.table_ref.table = table;
     n->data.table_ref.alias = dup_str(alias);
     n->data.table_ref.column_aliases = column_aliases;
+    n->data.table_ref.is_only = is_only;
     return n;
 }
 
@@ -567,10 +569,12 @@ AstNode *ast_cte(const char *name, AstList *column_names, AstNode *query) {
     return n;
 }
 
-AstNode *ast_set_op(SetOpType op_type, bool is_all, AstNode *left, AstNode *right) {
+AstNode *ast_set_op(SetOpType op_type, bool is_all, bool is_corresponding, AstList *corresponding_columns, AstNode *left, AstNode *right) {
     AstNode *n = alloc_node(AST_SET_OP);
     n->data.set_op.op_type = op_type;
     n->data.set_op.is_all = is_all;
+    n->data.set_op.is_corresponding = is_corresponding;
+    n->data.set_op.corresponding_columns = corresponding_columns;
     n->data.set_op.left = left;
     n->data.set_op.right = right;
     return n;
@@ -598,12 +602,13 @@ AstNode *ast_insert(AstNode *table, AstList *columns, AstNode *source) {
     return n;
 }
 
-AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where, const char *cursor_name) {
+AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where, const char *cursor_name, bool is_only) {
     AstNode *n = alloc_node(AST_UPDATE);
     n->data.update_stmt.table = table;
     n->data.update_stmt.set_clauses = set_clauses ? set_clauses : ast_list_new();
     n->data.update_stmt.where = where;
     n->data.update_stmt.cursor_name = dup_str(cursor_name);
+    n->data.update_stmt.is_only = is_only;
     return n;
 }
 
@@ -614,11 +619,12 @@ AstNode *ast_set_clause(AstNode *column, AstNode *value) {
     return n;
 }
 
-AstNode *ast_delete(AstNode *table, AstNode *where, const char *cursor_name) {
+AstNode *ast_delete(AstNode *table, AstNode *where, const char *cursor_name, bool is_only) {
     AstNode *n = alloc_node(AST_DELETE);
     n->data.delete_stmt.table = table;
     n->data.delete_stmt.where = where;
     n->data.delete_stmt.cursor_name = dup_str(cursor_name);
+    n->data.delete_stmt.is_only = is_only;
     return n;
 }
 
@@ -684,21 +690,23 @@ AstNode *ast_default_clause(AstNode *value) {
     return n;
 }
 
-AstNode *ast_primary_key(AstList *columns, const char *constraint_name) {
+AstNode *ast_primary_key(AstList *columns, const char *constraint_name, Deferrability deferrability) {
     AstNode *n = alloc_node(AST_PRIMARY_KEY);
     n->data.pk_constraint.columns = columns;
     n->data.pk_constraint.constraint_name = dup_str(constraint_name);
+    n->data.pk_constraint.deferrability = deferrability;
     return n;
 }
 
-AstNode *ast_unique_constraint(AstList *columns, const char *constraint_name) {
+AstNode *ast_unique_constraint(AstList *columns, const char *constraint_name, Deferrability deferrability) {
     AstNode *n = alloc_node(AST_UNIQUE_CONSTRAINT);
     n->data.pk_constraint.columns = columns;
     n->data.pk_constraint.constraint_name = dup_str(constraint_name);
+    n->data.pk_constraint.deferrability = deferrability;
     return n;
 }
 
-AstNode *ast_foreign_key(AstList *columns, AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update, const char *constraint_name) {
+AstNode *ast_foreign_key(AstList *columns, AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update, const char *constraint_name, Deferrability deferrability) {
     AstNode *n = alloc_node(AST_FOREIGN_KEY);
     n->data.fk_constraint.columns = columns;
     n->data.fk_constraint.ref_table = ref_table;
@@ -707,10 +715,11 @@ AstNode *ast_foreign_key(AstList *columns, AstNode *ref_table, AstList *ref_colu
     n->data.fk_constraint.on_delete = on_delete;
     n->data.fk_constraint.on_update = on_update;
     n->data.fk_constraint.constraint_name = dup_str(constraint_name);
+    n->data.fk_constraint.deferrability = deferrability;
     return n;
 }
 
-AstNode *ast_references(AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update) {
+AstNode *ast_references(AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update, Deferrability deferrability) {
     AstNode *n = alloc_node(AST_REFERENCES);
     n->data.fk_constraint.columns = NULL;
     n->data.fk_constraint.ref_table = ref_table;
@@ -719,13 +728,15 @@ AstNode *ast_references(AstNode *ref_table, AstList *ref_columns, MatchType matc
     n->data.fk_constraint.on_delete = on_delete;
     n->data.fk_constraint.on_update = on_update;
     n->data.fk_constraint.constraint_name = NULL;
+    n->data.fk_constraint.deferrability = deferrability;
     return n;
 }
 
-AstNode *ast_check_constraint(AstNode *condition, const char *constraint_name) {
+AstNode *ast_check_constraint(AstNode *condition, const char *constraint_name, Deferrability deferrability) {
     AstNode *n = alloc_node(AST_CHECK_CONSTRAINT);
     n->data.check_constraint.condition = condition;
     n->data.check_constraint.constraint_name = dup_str(constraint_name);
+    n->data.check_constraint.deferrability = deferrability;
     return n;
 }
 
@@ -1942,6 +1953,10 @@ void ast_print(AstNode *node, int indent) {
         if (node->data.select_stmt.where) ast_print(node->data.select_stmt.where, indent + 1);
         if (node->data.select_stmt.group_by) ast_print(node->data.select_stmt.group_by, indent + 1);
         if (node->data.select_stmt.having) ast_print(node->data.select_stmt.having, indent + 1);
+        if (node->data.select_stmt.window_defs) {
+            print_indent(indent + 1); printf("WINDOW:\n");
+            print_list(node->data.select_stmt.window_defs, indent + 2);
+        }
         break;
     case AST_SELECT_ITEM:
         if (node->data.select_item.alias) {
@@ -1956,6 +1971,9 @@ void ast_print(AstNode *node, int indent) {
         print_list(node->data.from_clause.tables, indent + 1);
         break;
     case AST_TABLE_REF:
+        if (node->data.table_ref.is_only) {
+            printf(" ONLY");
+        }
         if (node->data.table_ref.alias) {
             printf(" AS %s\n", node->data.table_ref.alias);
         } else {
@@ -2020,7 +2038,13 @@ void ast_print(AstNode *node, int indent) {
         ast_print(node->data.cte.query, indent + 1);
         break;
     case AST_SET_OP:
-        printf(": %s%s\n", setop_name(node->data.set_op.op_type), node->data.set_op.is_all ? " ALL" : "");
+        printf(": %s%s%s\n", setop_name(node->data.set_op.op_type),
+               node->data.set_op.is_all ? " ALL" : "",
+               node->data.set_op.is_corresponding ? " CORRESPONDING" : "");
+        if (node->data.set_op.corresponding_columns) {
+            print_indent(indent + 1); printf("corresponding_by:\n");
+            print_list(node->data.set_op.corresponding_columns, indent + 2);
+        }
         ast_print(node->data.set_op.left, indent + 1);
         ast_print(node->data.set_op.right, indent + 1);
         break;
@@ -2044,7 +2068,7 @@ void ast_print(AstNode *node, int indent) {
         ast_print(node->data.insert_stmt.source, indent + 2);
         break;
     case AST_UPDATE:
-        printf("\n");
+        printf("%s\n", node->data.update_stmt.is_only ? " ONLY" : "");
         print_indent(indent + 1); printf("table:\n");
         ast_print(node->data.update_stmt.table, indent + 2);
         print_indent(indent + 1); printf("set:\n");
@@ -2061,7 +2085,7 @@ void ast_print(AstNode *node, int indent) {
         ast_print(node->data.set_clause.value, indent + 1);
         break;
     case AST_DELETE:
-        printf("\n");
+        printf("%s\n", node->data.delete_stmt.is_only ? " ONLY" : "");
         print_indent(indent + 1); printf("table:\n");
         ast_print(node->data.delete_stmt.table, indent + 2);
         if (node->data.delete_stmt.cursor_name) {
