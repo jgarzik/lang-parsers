@@ -207,6 +207,10 @@ typedef enum {
     AST_LEAVE_STMT, AST_ITERATE_STMT,
     AST_DECLARE_HANDLER, AST_SIGNAL_STMT, AST_RESIGNAL_STMT,
 
+    /* Window functions */
+    AST_WINDOW_FUNC, AST_WINDOW_SPEC, AST_PARTITION_BY, AST_FRAME_CLAUSE,
+    AST_FRAME_BOUND, AST_WINDOW_DEF,
+
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
@@ -578,6 +582,37 @@ struct AstNode {
             char *sqlstate;
         } resignal_stmt;
 
+        /* Window functions */
+        struct {
+            char *func_name;
+            AstList *args;
+            AstNode *filter;
+            AstNode *window_spec;
+        } window_func;
+        struct {
+            char *window_name;
+            AstNode *partition;
+            AstNode *order_by;
+            AstNode *frame;
+        } window_spec;
+        struct {
+            AstList *exprs;
+        } partition_by;
+        struct {
+            const char *units;  /* ROWS, RANGE, GROUPS */
+            AstNode *start_bound;
+            AstNode *end_bound;
+            const char *exclusion;  /* CURRENT ROW, GROUP, TIES, NO OTHERS */
+        } frame_clause;
+        struct {
+            const char *bound_type;  /* UNBOUNDED PRECEDING, CURRENT ROW, etc. */
+            AstNode *offset;
+        } frame_bound;
+        struct {
+            char *name;
+            AstNode *window_spec;
+        } window_def;
+
         /* Transaction statements */
         struct { char *savepoint_name; } savepoint;
         struct { bool and_chain; } commit;
@@ -767,6 +802,14 @@ AstNode *ast_iterate_stmt(const char *label);
 AstNode *ast_declare_handler(const char *handler_type, AstList *conditions, AstNode *action);
 AstNode *ast_signal_stmt(const char *condition_name, const char *sqlstate);
 AstNode *ast_resignal_stmt(const char *condition_name, const char *sqlstate);
+
+/* ========== Window Function Constructors ========== */
+AstNode *ast_window_func(const char *func_name, AstList *args, AstNode *filter, AstNode *window_spec);
+AstNode *ast_window_spec(const char *window_name, AstNode *partition, AstNode *order_by, AstNode *frame);
+AstNode *ast_partition_by(AstList *exprs);
+AstNode *ast_frame_clause(const char *units, AstNode *start_bound, AstNode *end_bound, const char *exclusion);
+AstNode *ast_frame_bound(const char *bound_type, AstNode *offset);
+AstNode *ast_window_def(const char *name, AstNode *window_spec);
 
 /* ========== Transaction Constructors ========== */
 

@@ -1150,4 +1150,64 @@ RESIGNAL;
 RESIGNAL SQLSTATE '45001';
 RESIGNAL my_other_condition;
 
+-- ========================================
+-- Phase 7: Window Functions
+-- ========================================
+
+-- Basic window functions
+SELECT name, salary, ROW_NUMBER() OVER (ORDER BY salary DESC) AS rn FROM employees;
+SELECT name, RANK() OVER (ORDER BY hire_date) AS hire_rn FROM employees;
+SELECT name, DENSE_RANK() OVER (ORDER BY salary DESC) AS dense_rn FROM employees;
+SELECT name, PERCENT_RANK() OVER (ORDER BY salary) AS pct_rn FROM employees;
+SELECT name, CUME_DIST() OVER (ORDER BY salary) AS cumulative_dist FROM employees;
+SELECT name, NTILE(4) OVER (ORDER BY salary) AS quartile FROM employees;
+
+-- LEAD and LAG
+SELECT name, salary, LAG(salary) OVER (ORDER BY hire_date) AS prev_salary FROM employees;
+SELECT name, salary, LEAD(salary) OVER (ORDER BY hire_date) AS next_salary FROM employees;
+SELECT name, salary, LAG(salary, 2) OVER (ORDER BY hire_date) AS prev2_salary FROM employees;
+SELECT name, salary, LEAD(salary, 1, 0) OVER (ORDER BY hire_date) AS next_salary_default FROM employees;
+
+-- FIRST_VALUE, LAST_VALUE, NTH_VALUE
+SELECT name, salary, FIRST_VALUE(name) OVER (ORDER BY salary DESC) AS highest_paid FROM employees;
+SELECT name, salary, LAST_VALUE(name) OVER (ORDER BY salary DESC) AS curr_lowest FROM employees;
+SELECT name, salary, NTH_VALUE(name, 3) OVER (ORDER BY salary DESC) AS third_highest FROM employees;
+
+-- Window with PARTITION BY
+SELECT dept, name, salary, ROW_NUMBER() OVER (PARTITION BY dept ORDER BY salary DESC) AS dept_rn FROM employees;
+SELECT dept, name, AVG(salary) OVER (PARTITION BY dept) AS dept_avg FROM employees;
+SELECT dept, name, SUM(salary) OVER (PARTITION BY dept ORDER BY hire_date) AS running_total FROM employees;
+
+-- Frame specifications
+SELECT name, salary, AVG(salary) OVER (ORDER BY hire_date ROWS UNBOUNDED PRECEDING) AS running_avg FROM employees;
+SELECT name, salary, SUM(salary) OVER (ORDER BY hire_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_sum FROM employees;
+SELECT name, salary, AVG(salary) OVER (ORDER BY hire_date ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS moving_avg FROM employees;
+SELECT name, salary, COUNT(*) OVER (ORDER BY hire_date RANGE UNBOUNDED PRECEDING) AS count_so_far FROM employees;
+
+-- Frame with GROUPS
+SELECT name, salary, SUM(salary) OVER (ORDER BY dept GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS group_sum FROM employees;
+
+-- Frame exclusions
+SELECT name, salary, AVG(salary) OVER (ORDER BY salary ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) AS avg_neighbors FROM employees;
+SELECT name, salary, SUM(salary) OVER (ORDER BY salary ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE TIES) AS sum_excl_ties FROM employees;
+SELECT name, salary, COUNT(*) OVER (ORDER BY salary ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING EXCLUDE GROUP) AS count_excl_group FROM employees;
+
+-- Aggregate with OVER
+SELECT name, salary, SUM(salary) OVER () AS total_salary FROM employees;
+SELECT name, salary, AVG(salary) OVER (PARTITION BY dept) AS dept_avg FROM employees;
+SELECT name, salary, MAX(salary) OVER (ORDER BY hire_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS max_so_far FROM employees;
+
+-- FILTER clause (not yet implemented - aggregate OVER form needs work)
+-- SELECT dept, COUNT(*) FILTER (WHERE salary > 50000) OVER (PARTITION BY dept) AS high_earners FROM employees;
+
+-- Named windows (WINDOW clause in SELECT - not yet implemented)
+-- SELECT name, salary,
+--        SUM(salary) OVER w AS running_sum,
+--        AVG(salary) OVER w AS running_avg
+-- FROM employees
+-- WINDOW w AS (PARTITION BY dept ORDER BY hire_date);
+
+-- Window reference by name
+SELECT name, ROW_NUMBER() OVER mywin AS rn FROM employees;
+
 -- End of megatest

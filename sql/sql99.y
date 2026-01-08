@@ -64,44 +64,45 @@ AstNode *parsed_ast = NULL;
 %token KW_COLLATE KW_COLUMN KW_COMMIT KW_CONNECT KW_CONSTRAINT KW_CONTAINS KW_CONTINUE
 %token KW_CORRESPONDING KW_COUNT KW_CREATE KW_CROSS KW_CUBE KW_CURRENT
 %token KW_CURRENT_DATE KW_CURRENT_TIME KW_CURRENT_TIMESTAMP KW_CURRENT_USER
-%token KW_CURSOR KW_CYCLE KW_DATA
+%token KW_CUME_DIST KW_CURSOR KW_CYCLE KW_DATA
 %token KW_DATE KW_DAY KW_DEC KW_DECIMAL KW_DECLARE KW_DEFAULT KW_DEFERRABLE
-%token KW_DEFERRED KW_DEFINER KW_DELETE KW_DEPTH KW_DEREF KW_DESC KW_DETERMINISTIC KW_DISTINCT KW_DO
+%token KW_DEFERRED KW_DEFINER KW_DELETE KW_DENSE_RANK KW_DEPTH KW_DEREF KW_DESC KW_DETERMINISTIC KW_DISTINCT KW_DO
 %token KW_DOMAIN KW_DOUBLE KW_DROP
-%token KW_EACH KW_ELSE KW_ELSEIF KW_END KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXEC
+%token KW_EACH KW_ELSE KW_ELSEIF KW_END KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXCLUDE KW_EXEC
 %token KW_EXECUTE KW_EXIT KW_EXISTS KW_EXTERNAL KW_EXTRACT
-%token KW_FALSE KW_FETCH KW_FIRST KW_FLOAT KW_FOR KW_FOREIGN KW_FOUND KW_FROM
+%token KW_FALSE KW_FETCH KW_FILTER KW_FIRST KW_FIRST_VALUE KW_FLOAT KW_FOLLOWING KW_FOR KW_FOREIGN KW_FOUND KW_FROM
 %token KW_FULL KW_FUNCTION
-%token KW_GLOBAL KW_GRANT KW_GROUP KW_GROUPING
+%token KW_GLOBAL KW_GRANT KW_GROUP KW_GROUPING KW_GROUPS
 %token KW_HANDLER KW_HAVING KW_HOLD KW_HOUR
 %token KW_IDENTITY KW_IF KW_IMMEDIATE KW_IN KW_INCREMENT KW_INDEX KW_INITIALLY KW_INNER
 %token KW_INOUT KW_INPUT KW_INSENSITIVE KW_INSERT KW_INSTEAD KW_INT KW_INTEGER KW_INTERSECT
 %token KW_INTERVAL KW_INTO KW_INVOKER KW_IS KW_ISOLATION KW_ITERATE
 %token KW_JOIN
-%token KW_KEY KW_LANGUAGE
-%token KW_LAST KW_LATERAL KW_LEADING KW_LEAVE KW_LEFT KW_LIKE KW_LOCAL KW_LOCALTIME
+%token KW_KEY KW_LAG KW_LANGUAGE
+%token KW_LAST KW_LAST_VALUE KW_LATERAL KW_LEAD KW_LEADING KW_LEAVE KW_LEFT KW_LIKE KW_LOCAL KW_LOCALTIME
 %token KW_LOCALTIMESTAMP KW_LOOP KW_LOWER
 %token KW_MATCH KW_MAX KW_MAXVALUE KW_MIN KW_MINVALUE KW_MINUTE KW_MODIFIES KW_MODULE KW_MONTH
 %token KW_NATIONAL KW_NATURAL KW_NCHAR KW_NCLOB KW_NVARCHAR KW_NEW KW_NEXT KW_NO
-%token KW_NOCYCLE KW_NONE KW_NOT KW_NULL KW_NULLIF KW_NULLS KW_NUMERIC
+%token KW_NOCYCLE KW_NONE KW_NOT KW_NTH_VALUE KW_NTILE KW_NULL KW_NULLIF KW_NULLS KW_NUMERIC
 %token KW_OCTET_LENGTH KW_OF KW_OLD KW_ON KW_ONLY KW_OPEN KW_OPTION KW_OR
-%token KW_ORDER KW_OUT KW_OUTER KW_OVERLAPS
-%token KW_PARTIAL KW_POSITION KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PRIVILEGES KW_PROCEDURE KW_PUBLIC
-%token KW_READ KW_READS KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
+%token KW_ORDER KW_OTHERS KW_OUT KW_OUTER KW_OVER KW_OVERLAPS
+%token KW_PARTIAL KW_PARTITION KW_PERCENTILE_CONT KW_PERCENTILE_DISC KW_PERCENT_RANK
+%token KW_POSITION KW_PRECEDING KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PRIVILEGES KW_PROCEDURE KW_PUBLIC
+%token KW_RANGE KW_RANK KW_READ KW_READS KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
 %token KW_RELATIVE KW_RELEASE KW_RENAME KW_REPEAT KW_RESIGNAL KW_RESTART KW_RESTRICT KW_RESULT KW_RETURN
 %token KW_RETURNS KW_REVOKE KW_RIGHT KW_ROLE KW_ROLLBACK KW_ROLLUP
-%token KW_ROUTINE KW_ROW KW_ROWS
+%token KW_ROUTINE KW_ROW KW_ROWS KW_ROW_NUMBER
 %token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SECURITY KW_SELECT KW_SENSITIVE
 %token KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIGNAL KW_SIMILAR KW_SMALLINT
 %token KW_SOME KW_SPECIFIC KW_SQL KW_SQLEXCEPTION KW_SQLSTATE KW_SQLWARNING KW_START KW_STATEMENT KW_SUBSTRING KW_SUM
 %token KW_SYSTEM_USER
-%token KW_TABLE KW_TEMPORARY KW_THEN KW_TIME KW_TIMESTAMP KW_TIMEZONE_HOUR
+%token KW_TABLE KW_TEMPORARY KW_THEN KW_TIES KW_TIME KW_TIMESTAMP KW_TIMEZONE_HOUR
 %token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TREAT
-%token KW_TRIGGER KW_TRIM KW_TRUE
+%token KW_TRIGGER KW_TRIM KW_TRUE KW_UNBOUNDED
 %token KW_UNDER KW_UNDO KW_UNION KW_UNIQUE KW_UNKNOWN KW_UNNEST KW_UNTIL KW_UPDATE KW_UPPER
 %token KW_USAGE KW_USER KW_USING
 %token KW_VALUE KW_VALUES KW_VARCHAR KW_VARYING KW_VIEW
-%token KW_WHEN KW_WHENEVER KW_WHERE KW_WHILE KW_WITH KW_WITHIN KW_WITHOUT
+%token KW_WHEN KW_WHENEVER KW_WHERE KW_WHILE KW_WINDOW KW_WITH KW_WITHIN KW_WITHOUT
 %token KW_WORK KW_WRITE
 %token KW_YEAR
 %token KW_ZONE
@@ -129,7 +130,7 @@ AstNode *parsed_ast = NULL;
 /* Non-terminal types */
 %type <node> sql_script stmt query_expr query_body query_term query_primary
 %type <node> simple_table select_stmt table_expr from_clause where_clause
-%type <node> group_by_clause having_clause order_by_clause with_clause
+%type <node> group_by_clause having_clause order_by_clause order_by_clause_opt with_clause
 %type <node> table_ref table_primary joined_table join_condition
 %type <node> scalar_expr bool_pri predicate bit_expr simple_expr
 %type <node> select_item column_ref qualified_name table_name
@@ -156,6 +157,10 @@ AstNode *parsed_ast = NULL;
 %type <node> if_stmt while_stmt loop_stmt repeat_stmt leave_stmt iterate_stmt
 %type <node> declare_handler_stmt signal_stmt resignal_stmt elseif_clause condition_value
 %type <list> elseif_list_opt condition_list
+%type <node> window_function window_spec window_spec_details partition_clause frame_clause
+%type <node> frame_start frame_bound window_def filter_clause
+%type <list> window_def_list
+%type <sval> frame_units frame_exclusion window_func_name
 %type <node> privilege object_type grantee
 %type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
 %type <list> stmt_list select_list select_item_list from_list expr_list column_list
@@ -641,6 +646,13 @@ order_by_clause
         { $$ = ast_order_by($3); }
     ;
 
+order_by_clause_opt
+    : /* empty */
+        { $$ = NULL; }
+    | order_by_clause
+        { $$ = $1; }
+    ;
+
 sort_spec_list
     : sort_spec
         { $$ = ast_list_single($1); }
@@ -838,6 +850,8 @@ simple_expr
     | func_expr
         { $$ = $1; }
     | aggregate_expr
+        { $$ = $1; }
+    | window_function
         { $$ = $1; }
     | cast_expr
         { $$ = $1; }
@@ -1077,6 +1091,131 @@ aggregate_func
         { $$ = AGG_MAX; }
     | KW_EVERY
         { $$ = AGG_EVERY; }
+    ;
+
+/* ========== Window Functions ========== */
+
+window_function
+    : window_func_name '(' ')' filter_clause KW_OVER window_spec
+        { $$ = ast_window_func($1, NULL, $4, $6); free($1); }
+    | window_func_name '(' expr_list ')' filter_clause KW_OVER window_spec
+        { $$ = ast_window_func($1, $3, $5, $7); free($1); }
+    /* Aggregate with OVER becomes window aggregate */
+    | aggregate_expr filter_clause KW_OVER window_spec
+        { $$ = ast_window_func(NULL, ast_list_single($1), $2, $4); }
+    ;
+
+window_func_name
+    : KW_ROW_NUMBER
+        { $$ = strdup("ROW_NUMBER"); }
+    | KW_RANK
+        { $$ = strdup("RANK"); }
+    | KW_DENSE_RANK
+        { $$ = strdup("DENSE_RANK"); }
+    | KW_PERCENT_RANK
+        { $$ = strdup("PERCENT_RANK"); }
+    | KW_CUME_DIST
+        { $$ = strdup("CUME_DIST"); }
+    | KW_NTILE
+        { $$ = strdup("NTILE"); }
+    | KW_LEAD
+        { $$ = strdup("LEAD"); }
+    | KW_LAG
+        { $$ = strdup("LAG"); }
+    | KW_FIRST_VALUE
+        { $$ = strdup("FIRST_VALUE"); }
+    | KW_LAST_VALUE
+        { $$ = strdup("LAST_VALUE"); }
+    | KW_NTH_VALUE
+        { $$ = strdup("NTH_VALUE"); }
+    ;
+
+filter_clause
+    : /* empty */
+        { $$ = NULL; }
+    | KW_FILTER '(' KW_WHERE scalar_expr ')'
+        { $$ = $4; }
+    ;
+
+window_spec
+    : identifier
+        { $$ = ast_window_spec($1, NULL, NULL, NULL); free($1); }
+    | '(' window_spec_details ')'
+        { $$ = $2; }
+    ;
+
+window_spec_details
+    : partition_clause order_by_clause_opt frame_clause
+        { $$ = ast_window_spec(NULL, $1, $2, $3); }
+    | order_by_clause_opt frame_clause
+        { $$ = ast_window_spec(NULL, NULL, $1, $2); }
+    ;
+
+partition_clause
+    : KW_PARTITION KW_BY expr_list
+        { $$ = ast_partition_by($3); }
+    ;
+
+frame_clause
+    : /* empty */
+        { $$ = NULL; }
+    | frame_units frame_start
+        { $$ = ast_frame_clause($1, $2, NULL, NULL); }
+    | frame_units KW_BETWEEN frame_bound KW_AND frame_bound frame_exclusion
+        { $$ = ast_frame_clause($1, $3, $5, $6); }
+    ;
+
+frame_units
+    : KW_ROWS
+        { $$ = "ROWS"; }
+    | KW_RANGE
+        { $$ = "RANGE"; }
+    | KW_GROUPS
+        { $$ = "GROUPS"; }
+    ;
+
+frame_start
+    : KW_UNBOUNDED KW_PRECEDING
+        { $$ = ast_frame_bound("UNBOUNDED PRECEDING", NULL); }
+    | scalar_expr KW_PRECEDING
+        { $$ = ast_frame_bound("PRECEDING", $1); }
+    | KW_CURRENT KW_ROW
+        { $$ = ast_frame_bound("CURRENT ROW", NULL); }
+    ;
+
+frame_bound
+    : frame_start
+        { $$ = $1; }
+    | KW_UNBOUNDED KW_FOLLOWING
+        { $$ = ast_frame_bound("UNBOUNDED FOLLOWING", NULL); }
+    | scalar_expr KW_FOLLOWING
+        { $$ = ast_frame_bound("FOLLOWING", $1); }
+    ;
+
+frame_exclusion
+    : /* empty */
+        { $$ = NULL; }
+    | KW_EXCLUDE KW_CURRENT KW_ROW
+        { $$ = "EXCLUDE CURRENT ROW"; }
+    | KW_EXCLUDE KW_GROUP
+        { $$ = "EXCLUDE GROUP"; }
+    | KW_EXCLUDE KW_TIES
+        { $$ = "EXCLUDE TIES"; }
+    | KW_EXCLUDE KW_NO KW_OTHERS
+        { $$ = "EXCLUDE NO OTHERS"; }
+    ;
+
+/* Window definitions in SELECT */
+window_def_list
+    : window_def
+        { $$ = ast_list_single($1); }
+    | window_def_list ',' window_def
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+window_def
+    : identifier KW_AS '(' window_spec_details ')'
+        { $$ = ast_window_def($1, $4); free($1); }
     ;
 
 cast_expr

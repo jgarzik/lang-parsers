@@ -1009,6 +1009,55 @@ AstNode *ast_resignal_stmt(const char *condition_name, const char *sqlstate) {
     return n;
 }
 
+/* ========== Window Function Constructors ========== */
+
+AstNode *ast_window_func(const char *func_name, AstList *args, AstNode *filter, AstNode *window_spec) {
+    AstNode *n = alloc_node(AST_WINDOW_FUNC);
+    n->data.window_func.func_name = func_name ? strdup(func_name) : NULL;
+    n->data.window_func.args = args;
+    n->data.window_func.filter = filter;
+    n->data.window_func.window_spec = window_spec;
+    return n;
+}
+
+AstNode *ast_window_spec(const char *window_name, AstNode *partition, AstNode *order_by, AstNode *frame) {
+    AstNode *n = alloc_node(AST_WINDOW_SPEC);
+    n->data.window_spec.window_name = window_name ? strdup(window_name) : NULL;
+    n->data.window_spec.partition = partition;
+    n->data.window_spec.order_by = order_by;
+    n->data.window_spec.frame = frame;
+    return n;
+}
+
+AstNode *ast_partition_by(AstList *exprs) {
+    AstNode *n = alloc_node(AST_PARTITION_BY);
+    n->data.partition_by.exprs = exprs;
+    return n;
+}
+
+AstNode *ast_frame_clause(const char *units, AstNode *start_bound, AstNode *end_bound, const char *exclusion) {
+    AstNode *n = alloc_node(AST_FRAME_CLAUSE);
+    n->data.frame_clause.units = units;
+    n->data.frame_clause.start_bound = start_bound;
+    n->data.frame_clause.end_bound = end_bound;
+    n->data.frame_clause.exclusion = exclusion;
+    return n;
+}
+
+AstNode *ast_frame_bound(const char *bound_type, AstNode *offset) {
+    AstNode *n = alloc_node(AST_FRAME_BOUND);
+    n->data.frame_bound.bound_type = bound_type;
+    n->data.frame_bound.offset = offset;
+    return n;
+}
+
+AstNode *ast_window_def(const char *name, AstNode *window_spec) {
+    AstNode *n = alloc_node(AST_WINDOW_DEF);
+    n->data.window_def.name = name ? strdup(name) : NULL;
+    n->data.window_def.window_spec = window_spec;
+    return n;
+}
+
 /* ========== Transaction Constructors ========== */
 
 AstNode *ast_commit(bool and_chain) {
@@ -1199,6 +1248,12 @@ const char *ast_kind_name(AstKind kind) {
     case AST_DECLARE_HANDLER: return "DECLARE_HANDLER";
     case AST_SIGNAL_STMT: return "SIGNAL";
     case AST_RESIGNAL_STMT: return "RESIGNAL";
+    case AST_WINDOW_FUNC: return "WINDOW_FUNC";
+    case AST_WINDOW_SPEC: return "WINDOW_SPEC";
+    case AST_PARTITION_BY: return "PARTITION_BY";
+    case AST_FRAME_CLAUSE: return "FRAME_CLAUSE";
+    case AST_FRAME_BOUND: return "FRAME_BOUND";
+    case AST_WINDOW_DEF: return "WINDOW_DEF";
     case AST_COMMIT: return "COMMIT";
     case AST_ROLLBACK: return "ROLLBACK";
     case AST_SAVEPOINT: return "SAVEPOINT";
@@ -2004,6 +2059,39 @@ void ast_print(AstNode *node, int indent) {
         } else {
             printf("\n");
         }
+        break;
+    case AST_WINDOW_FUNC:
+        printf(": %s\n", node->data.window_func.func_name ? node->data.window_func.func_name : "(aggregate)");
+        if (node->data.window_func.args) print_list(node->data.window_func.args, indent + 1);
+        if (node->data.window_func.filter) ast_print(node->data.window_func.filter, indent + 1);
+        if (node->data.window_func.window_spec) ast_print(node->data.window_func.window_spec, indent + 1);
+        break;
+    case AST_WINDOW_SPEC:
+        if (node->data.window_spec.window_name) {
+            printf(": %s\n", node->data.window_spec.window_name);
+        } else {
+            printf("\n");
+        }
+        if (node->data.window_spec.partition) ast_print(node->data.window_spec.partition, indent + 1);
+        if (node->data.window_spec.order_by) ast_print(node->data.window_spec.order_by, indent + 1);
+        if (node->data.window_spec.frame) ast_print(node->data.window_spec.frame, indent + 1);
+        break;
+    case AST_PARTITION_BY:
+        printf("\n");
+        if (node->data.partition_by.exprs) print_list(node->data.partition_by.exprs, indent + 1);
+        break;
+    case AST_FRAME_CLAUSE:
+        printf(": %s\n", node->data.frame_clause.units ? node->data.frame_clause.units : "");
+        if (node->data.frame_clause.start_bound) ast_print(node->data.frame_clause.start_bound, indent + 1);
+        if (node->data.frame_clause.end_bound) ast_print(node->data.frame_clause.end_bound, indent + 1);
+        break;
+    case AST_FRAME_BOUND:
+        printf(": %s\n", node->data.frame_bound.bound_type ? node->data.frame_bound.bound_type : "");
+        if (node->data.frame_bound.offset) ast_print(node->data.frame_bound.offset, indent + 1);
+        break;
+    case AST_WINDOW_DEF:
+        printf(": %s\n", node->data.window_def.name ? node->data.window_def.name : "");
+        if (node->data.window_def.window_spec) ast_print(node->data.window_def.window_spec, indent + 1);
         break;
     case AST_COMMIT:
         printf("%s\n", node->data.commit.and_chain ? " AND CHAIN" : "");
