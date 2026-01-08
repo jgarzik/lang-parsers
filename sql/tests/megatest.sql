@@ -711,4 +711,83 @@ SELECT id, name, level, path
 FROM category_tree
 ORDER BY path;
 
+-- ========================================
+-- ALTER TABLE
+-- ========================================
+
+-- Add column
+ALTER TABLE employees ADD COLUMN hire_date DATE;
+ALTER TABLE employees ADD COLUMN bonus DECIMAL(10,2);
+
+-- Drop column
+ALTER TABLE employees DROP COLUMN temp_field;
+ALTER TABLE employees DROP COLUMN old_data CASCADE;
+ALTER TABLE employees DROP COLUMN unused_col RESTRICT;
+
+-- Alter column
+ALTER TABLE employees ALTER COLUMN salary SET DEFAULT 50000;
+ALTER TABLE employees ALTER COLUMN salary DROP DEFAULT;
+ALTER TABLE employees ALTER COLUMN name SET NOT NULL;
+ALTER TABLE employees ALTER COLUMN notes DROP NOT NULL;
+
+-- Rename
+ALTER TABLE employees RENAME COLUMN emp_id TO employee_id;
+ALTER TABLE employees RENAME TO staff;
+
+-- Add constraints
+ALTER TABLE employees ADD CONSTRAINT pk_emp PRIMARY KEY (employee_id);
+ALTER TABLE employees ADD CONSTRAINT uq_email UNIQUE (email);
+ALTER TABLE employees ADD CHECK (salary > 0);
+
+-- Drop constraints
+ALTER TABLE employees DROP CONSTRAINT fk_dept;
+ALTER TABLE employees DROP CONSTRAINT uq_email CASCADE;
+
+-- Multiple actions
+ALTER TABLE employees
+    ADD COLUMN created_at TIMESTAMP,
+    ADD COLUMN updated_at TIMESTAMP,
+    DROP COLUMN legacy_field;
+
+-- ========================================
+-- SCHEMA
+-- ========================================
+
+CREATE SCHEMA hr;
+CREATE SCHEMA hr AUTHORIZATION admin;
+CREATE SCHEMA AUTHORIZATION admin;
+
+DROP SCHEMA hr;
+DROP SCHEMA hr CASCADE;
+DROP SCHEMA hr RESTRICT;
+
+-- ========================================
+-- DOMAIN
+-- ========================================
+
+-- Basic domain
+CREATE DOMAIN positive_int AS INTEGER;
+CREATE DOMAIN email_addr AS VARCHAR(255);
+
+-- Domain with default
+CREATE DOMAIN salary_type AS DECIMAL(10,2) DEFAULT 0.00;
+
+-- Domain with check constraint
+CREATE DOMAIN positive_int AS INTEGER CHECK (VALUE > 0);
+CREATE DOMAIN percentage AS DECIMAL(5,2) CHECK (VALUE >= 0 AND VALUE <= 100);
+
+-- Domain with default and check
+CREATE DOMAIN rating AS INTEGER DEFAULT 5 CHECK (VALUE >= 1 AND VALUE <= 10);
+
+-- Alter domain
+ALTER DOMAIN positive_int SET DEFAULT 1;
+ALTER DOMAIN positive_int DROP DEFAULT;
+ALTER DOMAIN positive_int ADD CHECK (VALUE < 1000000);
+ALTER DOMAIN positive_int DROP CONSTRAINT chk_max;
+
+-- Drop domain
+DROP DOMAIN positive_int;
+DROP DOMAIN positive_int CASCADE;
+DROP DOMAIN positive_int RESTRICT;
+
 -- End of megatest

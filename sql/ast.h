@@ -180,6 +180,15 @@ typedef enum {
     /* DDL - Index */
     AST_CREATE_INDEX, AST_DROP_INDEX,
 
+    /* DDL - Schema */
+    AST_CREATE_SCHEMA, AST_DROP_SCHEMA,
+
+    /* DDL - Domain */
+    AST_CREATE_DOMAIN, AST_ALTER_DOMAIN, AST_DROP_DOMAIN,
+
+    /* ALTER TABLE actions */
+    AST_ALTER_ACTION,
+
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
@@ -386,6 +395,27 @@ struct AstNode {
         /* DROP TABLE / DROP VIEW */
         struct { AstNode *name; bool if_exists; bool cascade; } drop_stmt;
 
+        /* ALTER TABLE */
+        struct { AstNode *table; AstList *actions; } alter_table;
+
+        /* ALTER TABLE action */
+        struct { const char *action_type; AstNode *target; AstNode *value; } alter_action;
+
+        /* CREATE SCHEMA */
+        struct { char *name; char *authorization; } create_schema;
+
+        /* DROP SCHEMA */
+        struct { char *name; bool cascade; } drop_schema;
+
+        /* CREATE DOMAIN */
+        struct { char *name; AstNode *data_type; AstNode *default_val; AstNode *check; } create_domain;
+
+        /* ALTER DOMAIN */
+        struct { char *name; const char *action_type; AstNode *value; } alter_domain;
+
+        /* DROP DOMAIN */
+        struct { char *name; bool cascade; } drop_domain;
+
         /* CREATE INDEX */
         struct { char *name; AstNode *table; AstList *columns; bool is_unique; } create_index;
 
@@ -525,6 +555,19 @@ AstNode *ast_drop_table(AstNode *name, bool if_exists, bool cascade);
 AstNode *ast_drop_view(AstNode *name, bool if_exists, bool cascade);
 AstNode *ast_create_index(const char *name, AstNode *table, AstList *columns, bool is_unique);
 AstNode *ast_drop_index(const char *name, bool if_exists);
+
+/* ALTER TABLE */
+AstNode *ast_alter_table(AstNode *table, AstList *actions);
+AstNode *ast_alter_action(const char *action_type, AstNode *target, AstNode *value);
+
+/* Schema */
+AstNode *ast_create_schema(const char *name, const char *authorization);
+AstNode *ast_drop_schema(const char *name, bool cascade);
+
+/* Domain */
+AstNode *ast_create_domain(const char *name, AstNode *data_type, AstNode *default_val, AstNode *check);
+AstNode *ast_alter_domain(const char *name, const char *action_type, AstNode *value);
+AstNode *ast_drop_domain(const char *name, bool cascade);
 
 /* ========== Transaction Constructors ========== */
 

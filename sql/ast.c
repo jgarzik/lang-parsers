@@ -719,6 +719,65 @@ AstNode *ast_drop_index(const char *name, bool if_exists) {
     return n;
 }
 
+/* ========== ALTER TABLE Constructors ========== */
+
+AstNode *ast_alter_table(AstNode *table, AstList *actions) {
+    AstNode *n = alloc_node(AST_ALTER_TABLE);
+    n->data.alter_table.table = table;
+    n->data.alter_table.actions = actions;
+    return n;
+}
+
+AstNode *ast_alter_action(const char *action_type, AstNode *target, AstNode *value) {
+    AstNode *n = alloc_node(AST_ALTER_ACTION);
+    n->data.alter_action.action_type = action_type;
+    n->data.alter_action.target = target;
+    n->data.alter_action.value = value;
+    return n;
+}
+
+/* ========== Schema Constructors ========== */
+
+AstNode *ast_create_schema(const char *name, const char *authorization) {
+    AstNode *n = alloc_node(AST_CREATE_SCHEMA);
+    n->data.create_schema.name = name ? strdup(name) : NULL;
+    n->data.create_schema.authorization = authorization ? strdup(authorization) : NULL;
+    return n;
+}
+
+AstNode *ast_drop_schema(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_SCHEMA);
+    n->data.drop_schema.name = strdup(name);
+    n->data.drop_schema.cascade = cascade;
+    return n;
+}
+
+/* ========== Domain Constructors ========== */
+
+AstNode *ast_create_domain(const char *name, AstNode *data_type, AstNode *default_val, AstNode *check) {
+    AstNode *n = alloc_node(AST_CREATE_DOMAIN);
+    n->data.create_domain.name = strdup(name);
+    n->data.create_domain.data_type = data_type;
+    n->data.create_domain.default_val = default_val;
+    n->data.create_domain.check = check;
+    return n;
+}
+
+AstNode *ast_alter_domain(const char *name, const char *action_type, AstNode *value) {
+    AstNode *n = alloc_node(AST_ALTER_DOMAIN);
+    n->data.alter_domain.name = strdup(name);
+    n->data.alter_domain.action_type = action_type;
+    n->data.alter_domain.value = value;
+    return n;
+}
+
+AstNode *ast_drop_domain(const char *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_DOMAIN);
+    n->data.drop_domain.name = strdup(name);
+    n->data.drop_domain.cascade = cascade;
+    return n;
+}
+
 /* ========== Transaction Constructors ========== */
 
 AstNode *ast_commit(bool and_chain) {
@@ -875,6 +934,12 @@ const char *ast_kind_name(AstKind kind) {
     case AST_DROP_VIEW: return "DROP_VIEW";
     case AST_CREATE_INDEX: return "CREATE_INDEX";
     case AST_DROP_INDEX: return "DROP_INDEX";
+    case AST_CREATE_SCHEMA: return "CREATE_SCHEMA";
+    case AST_DROP_SCHEMA: return "DROP_SCHEMA";
+    case AST_CREATE_DOMAIN: return "CREATE_DOMAIN";
+    case AST_ALTER_DOMAIN: return "ALTER_DOMAIN";
+    case AST_DROP_DOMAIN: return "DROP_DOMAIN";
+    case AST_ALTER_ACTION: return "ALTER_ACTION";
     case AST_COMMIT: return "COMMIT";
     case AST_ROLLBACK: return "ROLLBACK";
     case AST_SAVEPOINT: return "SAVEPOINT";
@@ -1410,6 +1475,49 @@ void ast_print(AstNode *node, int indent) {
                node->data.create_index.name ? node->data.create_index.name : "");
         ast_print(node->data.create_index.table, indent + 1);
         print_list(node->data.create_index.columns, indent + 1);
+        break;
+    case AST_ALTER_TABLE:
+        printf("\n");
+        ast_print(node->data.alter_table.table, indent + 1);
+        print_list(node->data.alter_table.actions, indent + 1);
+        break;
+    case AST_ALTER_ACTION:
+        printf(": %s\n", node->data.alter_action.action_type);
+        if (node->data.alter_action.target)
+            ast_print(node->data.alter_action.target, indent + 1);
+        if (node->data.alter_action.value)
+            ast_print(node->data.alter_action.value, indent + 1);
+        break;
+    case AST_CREATE_SCHEMA:
+        printf(": %s", node->data.create_schema.name ? node->data.create_schema.name : "");
+        if (node->data.create_schema.authorization)
+            printf(" AUTHORIZATION %s", node->data.create_schema.authorization);
+        printf("\n");
+        break;
+    case AST_DROP_SCHEMA:
+        printf(": %s%s\n", node->data.drop_schema.name,
+               node->data.drop_schema.cascade ? " CASCADE" : "");
+        break;
+    case AST_CREATE_DOMAIN:
+        printf(": %s\n", node->data.create_domain.name);
+        ast_print(node->data.create_domain.data_type, indent + 1);
+        if (node->data.create_domain.default_val) {
+            print_indent(indent + 1); printf("DEFAULT:\n");
+            ast_print(node->data.create_domain.default_val, indent + 2);
+        }
+        if (node->data.create_domain.check) {
+            print_indent(indent + 1); printf("CHECK:\n");
+            ast_print(node->data.create_domain.check, indent + 2);
+        }
+        break;
+    case AST_ALTER_DOMAIN:
+        printf(": %s %s\n", node->data.alter_domain.name, node->data.alter_domain.action_type);
+        if (node->data.alter_domain.value)
+            ast_print(node->data.alter_domain.value, indent + 1);
+        break;
+    case AST_DROP_DOMAIN:
+        printf(": %s%s\n", node->data.drop_domain.name,
+               node->data.drop_domain.cascade ? " CASCADE" : "");
         break;
     case AST_COMMIT:
         printf("%s\n", node->data.commit.and_chain ? " AND CHAIN" : "");
