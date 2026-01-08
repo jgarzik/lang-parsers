@@ -915,4 +915,65 @@ CREATE ROLE superadmin WITH ADMIN OPTION;
 DROP ROLE temp_role;
 DROP ROLE old_admin;
 
+-- ========================================
+-- TRIGGERS
+-- ========================================
+
+-- Basic AFTER trigger
+CREATE TRIGGER audit_insert
+AFTER INSERT ON employees
+FOR EACH ROW
+INSERT INTO audit_log (tbl_name, action_type, created_at) VALUES ('employees', 'INSERT', CURRENT_TIMESTAMP);
+
+-- BEFORE trigger
+CREATE TRIGGER validate_salary
+BEFORE UPDATE ON employees
+FOR EACH ROW
+UPDATE employees SET modified_date = CURRENT_TIMESTAMP WHERE id = 1;
+
+-- INSTEAD OF trigger (for views)
+CREATE TRIGGER view_insert
+INSTEAD OF INSERT ON employee_view
+FOR EACH ROW
+INSERT INTO employees (name, dept) VALUES ('test', 'HR');
+
+-- Trigger with WHEN clause
+CREATE TRIGGER salary_check
+AFTER UPDATE ON employees
+FOR EACH ROW
+WHEN (1 = 1)
+INSERT INTO salary_changes VALUES (1, 50000, 60000);
+
+-- Trigger with REFERENCING clause
+CREATE TRIGGER track_changes
+AFTER UPDATE ON employees
+REFERENCING OLD ROW AS old_emp NEW ROW AS new_emp
+FOR EACH ROW
+INSERT INTO changes_log VALUES (1);
+
+-- Statement-level trigger
+CREATE TRIGGER daily_summary
+AFTER DELETE ON employees
+FOR EACH STATEMENT
+INSERT INTO event_log (event_type) VALUES ('BULK_DELETE');
+
+-- UPDATE OF specific columns
+CREATE TRIGGER salary_update
+AFTER UPDATE OF salary ON employees
+FOR EACH ROW
+INSERT INTO salary_audit VALUES (1, 50000);
+
+-- Trigger with compound statement
+CREATE TRIGGER complex_trigger
+AFTER INSERT ON employees
+FOR EACH ROW
+BEGIN ATOMIC
+  INSERT INTO log1 VALUES (1);
+  INSERT INTO log2 VALUES (2)
+END;
+
+-- Drop trigger
+DROP TRIGGER audit_insert;
+DROP TRIGGER old_trigger;
+
 -- End of megatest

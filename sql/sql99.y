@@ -55,8 +55,8 @@ AstNode *parsed_ast = NULL;
 %token NE LE GE CONCAT DOUBLE_COLON DOUBLE_PERIOD
 
 /* Keywords */
-%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
-%token KW_AS KW_ASC KW_ASENSITIVE KW_AT KW_AUTHORIZATION KW_AVG
+%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ADMIN KW_AFTER KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
+%token KW_AS KW_ASC KW_ASENSITIVE KW_AT KW_ATOMIC KW_AUTHORIZATION KW_AVG
 %token KW_BEFORE KW_BEGIN KW_BETWEEN KW_BIGINT KW_BINARY KW_BIT KW_BLOB
 %token KW_BOOLEAN KW_BOTH KW_BY
 %token KW_CALL KW_CASCADE KW_CASCADED KW_CASE KW_CAST KW_CHAIN KW_CHAR
@@ -75,7 +75,7 @@ AstNode *parsed_ast = NULL;
 %token KW_GLOBAL KW_GRANT KW_GROUP KW_GROUPING
 %token KW_HAVING KW_HOLD KW_HOUR
 %token KW_IDENTITY KW_IF KW_IMMEDIATE KW_IN KW_INCREMENT KW_INDEX KW_INITIALLY KW_INNER
-%token KW_INOUT KW_INPUT KW_INSENSITIVE KW_INSERT KW_INT KW_INTEGER KW_INTERSECT
+%token KW_INOUT KW_INPUT KW_INSENSITIVE KW_INSERT KW_INSTEAD KW_INT KW_INTEGER KW_INTERSECT
 %token KW_INTERVAL KW_INTO KW_IS KW_ISOLATION
 %token KW_JOIN
 %token KW_KEY
@@ -93,7 +93,7 @@ AstNode *parsed_ast = NULL;
 %token KW_ROUTINE KW_ROW KW_ROWS
 %token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SELECT KW_SENSITIVE
 %token KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIMILAR KW_SMALLINT
-%token KW_SOME KW_SPECIFIC KW_SQL KW_START KW_SUBSTRING KW_SUM
+%token KW_SOME KW_SPECIFIC KW_SQL KW_START KW_STATEMENT KW_SUBSTRING KW_SUM
 %token KW_SYSTEM_USER
 %token KW_TABLE KW_TEMPORARY KW_THEN KW_TIME KW_TIMESTAMP KW_TIMEZONE_HOUR
 %token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TREAT
@@ -144,6 +144,11 @@ AstNode *parsed_ast = NULL;
 %type <node> commit_stmt rollback_stmt savepoint_stmt
 %type <node> declare_cursor_stmt open_cursor_stmt fetch_stmt close_cursor_stmt
 %type <node> grant_stmt revoke_stmt create_role_stmt drop_role_stmt
+%type <node> create_trigger_stmt drop_trigger_stmt
+%type <node> trigger_ref trigger_when_opt trigger_action
+%type <list> trigger_referencing_opt trigger_ref_list
+%type <sval> trigger_timing trigger_event
+%type <bval> trigger_granularity
 %type <node> privilege object_type grantee
 %type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
 %type <list> stmt_list select_list select_item_list from_list expr_list column_list
@@ -223,6 +228,10 @@ stmt
     | create_role_stmt
         { $$ = $1; }
     | drop_role_stmt
+        { $$ = $1; }
+    | create_trigger_stmt
+        { $$ = $1; }
+    | drop_trigger_stmt
         { $$ = $1; }
     | commit_stmt
         { $$ = $1; }
@@ -1640,6 +1649,87 @@ create_role_stmt
 drop_role_stmt
     : KW_DROP KW_ROLE identifier
         { $$ = ast_drop_role($3); free($3); }
+    ;
+
+/* ========== Triggers ========== */
+
+create_trigger_stmt
+    : KW_CREATE KW_TRIGGER identifier trigger_timing trigger_event KW_ON table_name
+      trigger_referencing_opt trigger_granularity trigger_when_opt trigger_action
+        { $$ = ast_create_trigger($3, $4, $5, $7, NULL, $8, $9, $10, $11); free($3); }
+    ;
+
+trigger_timing
+    : KW_BEFORE
+        { $$ = "BEFORE"; }
+    | KW_AFTER
+        { $$ = "AFTER"; }
+    | KW_INSTEAD KW_OF
+        { $$ = "INSTEAD OF"; }
+    ;
+
+trigger_event
+    : KW_INSERT
+        { $$ = "INSERT"; }
+    | KW_DELETE
+        { $$ = "DELETE"; }
+    | KW_UPDATE
+        { $$ = "UPDATE"; }
+    | KW_UPDATE KW_OF column_list
+        { $$ = "UPDATE"; /* column list handled separately */ }
+    ;
+
+trigger_referencing_opt
+    : /* empty */
+        { $$ = NULL; }
+    | KW_REFERENCING trigger_ref_list
+        { $$ = $2; }
+    ;
+
+trigger_ref_list
+    : trigger_ref
+        { $$ = ast_list_single($1); }
+    | trigger_ref_list trigger_ref
+        { ast_list_append($1, $2); $$ = $1; }
+    ;
+
+trigger_ref
+    : KW_OLD KW_ROW KW_AS identifier
+        { $$ = ast_ident($4); free($4); }
+    | KW_NEW KW_ROW KW_AS identifier
+        { $$ = ast_ident($4); free($4); }
+    | KW_OLD KW_TABLE KW_AS identifier
+        { $$ = ast_ident($4); free($4); }
+    | KW_NEW KW_TABLE KW_AS identifier
+        { $$ = ast_ident($4); free($4); }
+    ;
+
+trigger_granularity
+    : /* empty */
+        { $$ = false; }
+    | KW_FOR KW_EACH KW_ROW
+        { $$ = true; }
+    | KW_FOR KW_EACH KW_STATEMENT
+        { $$ = false; }
+    ;
+
+trigger_when_opt
+    : /* empty */
+        { $$ = NULL; }
+    | KW_WHEN '(' scalar_expr ')'
+        { $$ = $3; }
+    ;
+
+trigger_action
+    : stmt
+        { $$ = $1; }
+    | KW_BEGIN KW_ATOMIC stmt_list KW_END
+        { $$ = ast_stmt_list($3); }
+    ;
+
+drop_trigger_stmt
+    : KW_DROP KW_TRIGGER identifier
+        { $$ = ast_drop_trigger($3); free($3); }
     ;
 
 %%

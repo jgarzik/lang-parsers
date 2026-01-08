@@ -195,6 +195,9 @@ typedef enum {
     /* GRANT/REVOKE */
     AST_GRANT, AST_REVOKE, AST_PRIVILEGE, AST_CREATE_ROLE, AST_DROP_ROLE,
 
+    /* Triggers */
+    AST_CREATE_TRIGGER, AST_DROP_TRIGGER,
+
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
     AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
@@ -470,6 +473,22 @@ struct AstNode {
             char *name;
         } drop_role;
 
+        /* Triggers */
+        struct {
+            char *name;
+            const char *timing;      /* BEFORE, AFTER, INSTEAD OF */
+            const char *event;       /* INSERT, DELETE, UPDATE */
+            AstNode *table;
+            AstList *update_columns; /* columns for UPDATE OF */
+            AstList *referencing;    /* transition tables */
+            bool for_each_row;
+            AstNode *when_condition;
+            AstNode *action;
+        } create_trigger;
+        struct {
+            char *name;
+        } drop_trigger;
+
         /* Transaction statements */
         struct { char *savepoint_name; } savepoint;
         struct { bool and_chain; } commit;
@@ -632,6 +651,12 @@ AstNode *ast_revoke(bool grant_option_for, AstList *privileges, AstNode *object_
 AstNode *ast_privilege(const char *priv_type, AstList *columns);
 AstNode *ast_create_role(const char *name, bool with_admin);
 AstNode *ast_drop_role(const char *name);
+
+/* Triggers */
+AstNode *ast_create_trigger(const char *name, const char *timing, const char *event,
+                            AstNode *table, AstList *update_columns, AstList *referencing,
+                            bool for_each_row, AstNode *when_condition, AstNode *action);
+AstNode *ast_drop_trigger(const char *name);
 
 /* ========== Transaction Constructors ========== */
 

@@ -854,6 +854,30 @@ AstNode *ast_drop_role(const char *name) {
     return n;
 }
 
+/* ========== Trigger Constructors ========== */
+
+AstNode *ast_create_trigger(const char *name, const char *timing, const char *event,
+                            AstNode *table, AstList *update_columns, AstList *referencing,
+                            bool for_each_row, AstNode *when_condition, AstNode *action) {
+    AstNode *n = alloc_node(AST_CREATE_TRIGGER);
+    n->data.create_trigger.name = strdup(name);
+    n->data.create_trigger.timing = timing;
+    n->data.create_trigger.event = event;
+    n->data.create_trigger.table = table;
+    n->data.create_trigger.update_columns = update_columns;
+    n->data.create_trigger.referencing = referencing;
+    n->data.create_trigger.for_each_row = for_each_row;
+    n->data.create_trigger.when_condition = when_condition;
+    n->data.create_trigger.action = action;
+    return n;
+}
+
+AstNode *ast_drop_trigger(const char *name) {
+    AstNode *n = alloc_node(AST_DROP_TRIGGER);
+    n->data.drop_trigger.name = strdup(name);
+    return n;
+}
+
 /* ========== Transaction Constructors ========== */
 
 AstNode *ast_commit(bool and_chain) {
@@ -1025,6 +1049,8 @@ const char *ast_kind_name(AstKind kind) {
     case AST_PRIVILEGE: return "PRIVILEGE";
     case AST_CREATE_ROLE: return "CREATE_ROLE";
     case AST_DROP_ROLE: return "DROP_ROLE";
+    case AST_CREATE_TRIGGER: return "CREATE_TRIGGER";
+    case AST_DROP_TRIGGER: return "DROP_TRIGGER";
     case AST_COMMIT: return "COMMIT";
     case AST_ROLLBACK: return "ROLLBACK";
     case AST_SAVEPOINT: return "SAVEPOINT";
@@ -1662,6 +1688,28 @@ void ast_print(AstNode *node, int indent) {
         break;
     case AST_DROP_ROLE:
         printf(": %s\n", node->data.drop_role.name);
+        break;
+    case AST_CREATE_TRIGGER:
+        printf(": %s %s %s\n", node->data.create_trigger.name,
+               node->data.create_trigger.timing, node->data.create_trigger.event);
+        if (node->data.create_trigger.table) {
+            print_indent(indent + 1); printf("ON:\n");
+            ast_print(node->data.create_trigger.table, indent + 2);
+        }
+        if (node->data.create_trigger.for_each_row) {
+            print_indent(indent + 1); printf("FOR EACH ROW\n");
+        }
+        if (node->data.create_trigger.when_condition) {
+            print_indent(indent + 1); printf("WHEN:\n");
+            ast_print(node->data.create_trigger.when_condition, indent + 2);
+        }
+        if (node->data.create_trigger.action) {
+            print_indent(indent + 1); printf("ACTION:\n");
+            ast_print(node->data.create_trigger.action, indent + 2);
+        }
+        break;
+    case AST_DROP_TRIGGER:
+        printf(": %s\n", node->data.drop_trigger.name);
         break;
     case AST_COMMIT:
         printf("%s\n", node->data.commit.and_chain ? " AND CHAIN" : "");
