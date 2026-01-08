@@ -1,0 +1,435 @@
+%{
+/*
+ * sql.l - SQL:1999 Lexer
+ *
+ * POSIX lex lexer for SQL:1999 with efficient case-insensitive keyword matching.
+ * Uses a sorted keyword table with binary search instead of character class patterns.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include "ast.h"
+#include "y.tab.h"
+
+extern int yyparse(void);
+
+int yylineno = 1;
+
+/* String buffer for literals */
+static char string_buf[65536];
+static char *string_buf_ptr;
+
+/* Keyword table entry */
+typedef struct {
+    const char *name;
+    int token;
+} Keyword;
+
+/* Sorted keyword table for binary search */
+static const Keyword keywords[] = {
+    {"ABSOLUTE", KW_ABSOLUTE},
+    {"ACTION", KW_ACTION},
+    {"ADD", KW_ADD},
+    {"ALL", KW_ALL},
+    {"ALTER", KW_ALTER},
+    {"AND", KW_AND},
+    {"ANY", KW_ANY},
+    {"ARRAY", KW_ARRAY},
+    {"AS", KW_AS},
+    {"ASC", KW_ASC},
+    {"AT", KW_AT},
+    {"AUTHORIZATION", KW_AUTHORIZATION},
+    {"AVG", KW_AVG},
+    {"BEFORE", KW_BEFORE},
+    {"BEGIN", KW_BEGIN},
+    {"BETWEEN", KW_BETWEEN},
+    {"BIGINT", KW_BIGINT},
+    {"BINARY", KW_BINARY},
+    {"BIT", KW_BIT},
+    {"BLOB", KW_BLOB},
+    {"BOOLEAN", KW_BOOLEAN},
+    {"BOTH", KW_BOTH},
+    {"BY", KW_BY},
+    {"CALL", KW_CALL},
+    {"CASCADE", KW_CASCADE},
+    {"CASCADED", KW_CASCADED},
+    {"CASE", KW_CASE},
+    {"CAST", KW_CAST},
+    {"CHAIN", KW_CHAIN},
+    {"CHAR", KW_CHAR},
+    {"CHARACTER", KW_CHARACTER},
+    {"CHARACTER_LENGTH", KW_CHAR_LENGTH},
+    {"CHAR_LENGTH", KW_CHAR_LENGTH},
+    {"CHECK", KW_CHECK},
+    {"CLOB", KW_CLOB},
+    {"CLOSE", KW_CLOSE},
+    {"COALESCE", KW_COALESCE},
+    {"COLLATE", KW_COLLATE},
+    {"COLUMN", KW_COLUMN},
+    {"COMMIT", KW_COMMIT},
+    {"CONNECT", KW_CONNECT},
+    {"CONSTRAINT", KW_CONSTRAINT},
+    {"CORRESPONDING", KW_CORRESPONDING},
+    {"COUNT", KW_COUNT},
+    {"CREATE", KW_CREATE},
+    {"CROSS", KW_CROSS},
+    {"CUBE", KW_CUBE},
+    {"CURRENT", KW_CURRENT},
+    {"CURRENT_DATE", KW_CURRENT_DATE},
+    {"CURRENT_TIME", KW_CURRENT_TIME},
+    {"CURRENT_TIMESTAMP", KW_CURRENT_TIMESTAMP},
+    {"CURRENT_USER", KW_CURRENT_USER},
+    {"CURSOR", KW_CURSOR},
+    {"DATE", KW_DATE},
+    {"DAY", KW_DAY},
+    {"DEC", KW_DEC},
+    {"DECIMAL", KW_DECIMAL},
+    {"DECLARE", KW_DECLARE},
+    {"DEFAULT", KW_DEFAULT},
+    {"DEFERRABLE", KW_DEFERRABLE},
+    {"DEFERRED", KW_DEFERRED},
+    {"DELETE", KW_DELETE},
+    {"DEPTH", KW_DEPTH},
+    {"DEREF", KW_DEREF},
+    {"DESC", KW_DESC},
+    {"DISTINCT", KW_DISTINCT},
+    {"DO", KW_DO},
+    {"DOMAIN", KW_DOMAIN},
+    {"DOUBLE", KW_DOUBLE},
+    {"DROP", KW_DROP},
+    {"EACH", KW_EACH},
+    {"ELSE", KW_ELSE},
+    {"END", KW_END},
+    {"ESCAPE", KW_ESCAPE},
+    {"EVERY", KW_EVERY},
+    {"EXCEPT", KW_EXCEPT},
+    {"EXEC", KW_EXEC},
+    {"EXECUTE", KW_EXECUTE},
+    {"EXISTS", KW_EXISTS},
+    {"EXTERNAL", KW_EXTERNAL},
+    {"EXTRACT", KW_EXTRACT},
+    {"FALSE", KW_FALSE},
+    {"FETCH", KW_FETCH},
+    {"FIRST", KW_FIRST},
+    {"FLOAT", KW_FLOAT},
+    {"FOR", KW_FOR},
+    {"FOREIGN", KW_FOREIGN},
+    {"FROM", KW_FROM},
+    {"FULL", KW_FULL},
+    {"FUNCTION", KW_FUNCTION},
+    {"GLOBAL", KW_GLOBAL},
+    {"GRANT", KW_GRANT},
+    {"GROUP", KW_GROUP},
+    {"GROUPING", KW_GROUPING},
+    {"HAVING", KW_HAVING},
+    {"HOLD", KW_HOLD},
+    {"HOUR", KW_HOUR},
+    {"IDENTITY", KW_IDENTITY},
+    {"IF", KW_IF},
+    {"IMMEDIATE", KW_IMMEDIATE},
+    {"IN", KW_IN},
+    {"INDEX", KW_INDEX},
+    {"INITIALLY", KW_INITIALLY},
+    {"INNER", KW_INNER},
+    {"INOUT", KW_INOUT},
+    {"INPUT", KW_INPUT},
+    {"INSERT", KW_INSERT},
+    {"INT", KW_INT},
+    {"INTEGER", KW_INTEGER},
+    {"INTERSECT", KW_INTERSECT},
+    {"INTERVAL", KW_INTERVAL},
+    {"INTO", KW_INTO},
+    {"IS", KW_IS},
+    {"ISOLATION", KW_ISOLATION},
+    {"JOIN", KW_JOIN},
+    {"KEY", KW_KEY},
+    {"LAST", KW_LAST},
+    {"LATERAL", KW_LATERAL},
+    {"LEADING", KW_LEADING},
+    {"LEFT", KW_LEFT},
+    {"LIKE", KW_LIKE},
+    {"LOCAL", KW_LOCAL},
+    {"LOCALTIME", KW_LOCALTIME},
+    {"LOCALTIMESTAMP", KW_LOCALTIMESTAMP},
+    {"LOWER", KW_LOWER},
+    {"MATCH", KW_MATCH},
+    {"MAX", KW_MAX},
+    {"MIN", KW_MIN},
+    {"MINUTE", KW_MINUTE},
+    {"MODIFIES", KW_MODIFIES},
+    {"MODULE", KW_MODULE},
+    {"MONTH", KW_MONTH},
+    {"NATIONAL", KW_NATIONAL},
+    {"NATURAL", KW_NATURAL},
+    {"NCHAR", KW_NCHAR},
+    {"NCLOB", KW_NCLOB},
+    {"NEW", KW_NEW},
+    {"NEXT", KW_NEXT},
+    {"NO", KW_NO},
+    {"NONE", KW_NONE},
+    {"NOT", KW_NOT},
+    {"NULL", KW_NULL},
+    {"NULLIF", KW_NULLIF},
+    {"NULLS", KW_NULLS},
+    {"NUMERIC", KW_NUMERIC},
+    {"NVARCHAR", KW_NVARCHAR},
+    {"OCTET_LENGTH", KW_OCTET_LENGTH},
+    {"OF", KW_OF},
+    {"OLD", KW_OLD},
+    {"ON", KW_ON},
+    {"ONLY", KW_ONLY},
+    {"OPEN", KW_OPEN},
+    {"OPTION", KW_OPTION},
+    {"OR", KW_OR},
+    {"ORDER", KW_ORDER},
+    {"OUT", KW_OUT},
+    {"OUTER", KW_OUTER},
+    {"OVERLAPS", KW_OVERLAPS},
+    {"PARTIAL", KW_PARTIAL},
+    {"POSITION", KW_POSITION},
+    {"PRECISION", KW_PRECISION},
+    {"PRESERVE", KW_PRESERVE},
+    {"PRIMARY", KW_PRIMARY},
+    {"PRIOR", KW_PRIOR},
+    {"PROCEDURE", KW_PROCEDURE},
+    {"READ", KW_READ},
+    {"REAL", KW_REAL},
+    {"RECURSIVE", KW_RECURSIVE},
+    {"REF", KW_REF},
+    {"REFERENCES", KW_REFERENCES},
+    {"REFERENCING", KW_REFERENCING},
+    {"RELATIVE", KW_RELATIVE},
+    {"RELEASE", KW_RELEASE},
+    {"REPEAT", KW_REPEAT},
+    {"RESTRICT", KW_RESTRICT},
+    {"RESULT", KW_RESULT},
+    {"RETURN", KW_RETURN},
+    {"RETURNS", KW_RETURNS},
+    {"REVOKE", KW_REVOKE},
+    {"RIGHT", KW_RIGHT},
+    {"ROLE", KW_ROLE},
+    {"ROLLBACK", KW_ROLLBACK},
+    {"ROLLUP", KW_ROLLUP},
+    {"ROUTINE", KW_ROUTINE},
+    {"ROW", KW_ROW},
+    {"ROWS", KW_ROWS},
+    {"SAVEPOINT", KW_SAVEPOINT},
+    {"SCHEMA", KW_SCHEMA},
+    {"SCROLL", KW_SCROLL},
+    {"SEARCH", KW_SEARCH},
+    {"SECOND", KW_SECOND},
+    {"SELECT", KW_SELECT},
+    {"SESSION", KW_SESSION},
+    {"SESSION_USER", KW_SESSION_USER},
+    {"SET", KW_SET},
+    {"SETS", KW_SETS},
+    {"SIMILAR", KW_SIMILAR},
+    {"SMALLINT", KW_SMALLINT},
+    {"SOME", KW_SOME},
+    {"SPECIFIC", KW_SPECIFIC},
+    {"SQL", KW_SQL},
+    {"START", KW_START},
+    {"SUBSTRING", KW_SUBSTRING},
+    {"SUM", KW_SUM},
+    {"SYSTEM_USER", KW_SYSTEM_USER},
+    {"TABLE", KW_TABLE},
+    {"TEMPORARY", KW_TEMPORARY},
+    {"THEN", KW_THEN},
+    {"TIME", KW_TIME},
+    {"TIMESTAMP", KW_TIMESTAMP},
+    {"TIMEZONE_HOUR", KW_TIMEZONE_HOUR},
+    {"TIMEZONE_MINUTE", KW_TIMEZONE_MINUTE},
+    {"TO", KW_TO},
+    {"TRAILING", KW_TRAILING},
+    {"TRANSACTION", KW_TRANSACTION},
+    {"TREAT", KW_TREAT},
+    {"TRIGGER", KW_TRIGGER},
+    {"TRIM", KW_TRIM},
+    {"TRUE", KW_TRUE},
+    {"UNDER", KW_UNDER},
+    {"UNION", KW_UNION},
+    {"UNIQUE", KW_UNIQUE},
+    {"UNKNOWN", KW_UNKNOWN},
+    {"UNNEST", KW_UNNEST},
+    {"UPDATE", KW_UPDATE},
+    {"UPPER", KW_UPPER},
+    {"USER", KW_USER},
+    {"USING", KW_USING},
+    {"VALUE", KW_VALUE},
+    {"VALUES", KW_VALUES},
+    {"VARCHAR", KW_VARCHAR},
+    {"VARYING", KW_VARYING},
+    {"VIEW", KW_VIEW},
+    {"WHEN", KW_WHEN},
+    {"WHENEVER", KW_WHENEVER},
+    {"WHERE", KW_WHERE},
+    {"WHILE", KW_WHILE},
+    {"WITH", KW_WITH},
+    {"WITHIN", KW_WITHIN},
+    {"WITHOUT", KW_WITHOUT},
+    {"WORK", KW_WORK},
+    {"WRITE", KW_WRITE},
+    {"YEAR", KW_YEAR},
+    {"ZONE", KW_ZONE},
+};
+
+#define NUM_KEYWORDS (sizeof(keywords) / sizeof(keywords[0]))
+
+/* Binary search for keyword */
+static int keyword_lookup(const char *name) {
+    int lo = 0, hi = NUM_KEYWORDS - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int cmp = strcmp(name, keywords[mid].name);
+        if (cmp == 0) return keywords[mid].token;
+        if (cmp < 0) hi = mid - 1;
+        else lo = mid + 1;
+    }
+    return 0;  /* Not a keyword */
+}
+
+/* Check if identifier is a keyword (case-insensitive) */
+static int check_keyword_or_ident(const char *text) {
+    char upper[256];
+    int i;
+    for (i = 0; text[i] && i < 255; i++)
+        upper[i] = toupper((unsigned char)text[i]);
+    upper[i] = '\0';
+
+    int token = keyword_lookup(upper);
+    if (token != 0) return token;
+
+    /* Not a keyword - return as identifier, preserving original case */
+    yylval.sval = strdup(text);
+    return IDENTIFIER;
+}
+
+%}
+
+%x STRING_LIT DELIM_IDENT SINGLE_COMMENT BLOCK_COMMENT
+
+DIGIT       [0-9]
+LETTER      [A-Za-z]
+IDENT_START [A-Za-z_]
+IDENT_CHAR  [A-Za-z0-9_]
+
+%%
+
+ /* ========== Whitespace and Newlines ========== */
+
+[ \t\r\f]+      { /* Skip whitespace */ }
+\n              { yylineno++; }
+
+ /* ========== Comments ========== */
+
+"--"            { BEGIN(SINGLE_COMMENT); }
+<SINGLE_COMMENT>[^\n]*  { /* Consume comment */ }
+<SINGLE_COMMENT>\n      { yylineno++; BEGIN(INITIAL); }
+
+"/*"            { BEGIN(BLOCK_COMMENT); }
+<BLOCK_COMMENT>"*/"     { BEGIN(INITIAL); }
+<BLOCK_COMMENT>\n       { yylineno++; }
+<BLOCK_COMMENT>.        { /* Consume */ }
+
+ /* ========== Multi-character Operators ========== */
+
+"<>"            { return NE; }
+"!="            { return NE; }
+"<="            { return LE; }
+">="            { return GE; }
+"||"            { return CONCAT; }
+"::"            { return DOUBLE_COLON; }
+".."            { return DOUBLE_PERIOD; }
+
+ /* ========== Single-character Operators ========== */
+
+"="             { return '='; }
+"<"             { return '<'; }
+">"             { return '>'; }
+"+"             { return '+'; }
+"-"             { return '-'; }
+"*"             { return '*'; }
+"/"             { return '/'; }
+"%"             { return '%'; }
+"("             { return '('; }
+")"             { return ')'; }
+"["             { return '['; }
+"]"             { return ']'; }
+","             { return ','; }
+";"             { return ';'; }
+"."             { return '.'; }
+":"             { return ':'; }
+"?"             { return '?'; }
+
+ /* ========== String Literals ========== */
+
+\'              { string_buf_ptr = string_buf; BEGIN(STRING_LIT); }
+<STRING_LIT>\'\'  { *string_buf_ptr++ = '\''; }
+<STRING_LIT>\'    { *string_buf_ptr = '\0'; yylval.sval = strdup(string_buf); BEGIN(INITIAL); return STRING_LITERAL; }
+<STRING_LIT>\n    { *string_buf_ptr++ = '\n'; yylineno++; }
+<STRING_LIT>.     { *string_buf_ptr++ = yytext[0]; }
+
+ /* ========== Delimited Identifiers (double-quoted) ========== */
+
+\"              { string_buf_ptr = string_buf; BEGIN(DELIM_IDENT); }
+<DELIM_IDENT>\"\" { *string_buf_ptr++ = '"'; }
+<DELIM_IDENT>\"   { *string_buf_ptr = '\0'; yylval.sval = strdup(string_buf); BEGIN(INITIAL); return DELIMITED_IDENTIFIER; }
+<DELIM_IDENT>\n   { *string_buf_ptr++ = '\n'; yylineno++; }
+<DELIM_IDENT>.    { *string_buf_ptr++ = yytext[0]; }
+
+ /* ========== National String Literals ========== */
+
+[Nn]\'          { string_buf_ptr = string_buf; BEGIN(STRING_LIT); }
+
+ /* ========== Bit String Literals ========== */
+
+[Bb]\'[01]*\'   { yylval.sval = strdup(yytext + 2); yylval.sval[strlen(yylval.sval)-1] = '\0'; return BIT_STRING_LITERAL; }
+
+ /* ========== Hex String Literals ========== */
+
+[Xx]\'[0-9A-Fa-f]*\' { yylval.sval = strdup(yytext + 2); yylval.sval[strlen(yylval.sval)-1] = '\0'; return HEX_STRING_LITERAL; }
+
+ /* ========== Numeric Literals ========== */
+
+{DIGIT}+"."{DIGIT}*([Ee][+-]?{DIGIT}+)?  { yylval.dval = strtod(yytext, NULL); return DECIMAL_LITERAL; }
+"."{DIGIT}+([Ee][+-]?{DIGIT}+)?          { yylval.dval = strtod(yytext, NULL); return DECIMAL_LITERAL; }
+{DIGIT}+[Ee][+-]?{DIGIT}+                { yylval.dval = strtod(yytext, NULL); return DECIMAL_LITERAL; }
+{DIGIT}+                                  { yylval.ival = strtoll(yytext, NULL, 10); return INTEGER_LITERAL; }
+
+ /* ========== Identifiers and Keywords ========== */
+
+{IDENT_START}{IDENT_CHAR}*  { return check_keyword_or_ident(yytext); }
+
+ /* ========== Error handling ========== */
+
+.               { fprintf(stderr, "Error: unexpected character '%c' on line %d\n", yytext[0], yylineno); }
+
+%%
+
+int yywrap(void) {
+    return 1;
+}
+
+/* Main function - embedded in lexer */
+extern AstNode *parsed_ast;
+#ifdef YYDEBUG
+extern int yydebug;
+#endif
+
+int main(int argc, char **argv) {
+#ifdef YYDEBUG
+    if (getenv("YYDEBUG") != NULL) {
+        yydebug = 1;
+    }
+#endif
+    int result = yyparse();
+    if (result == 0 && parsed_ast != NULL) {
+        if ((argc > 1 && strcmp(argv[1], "-ast") == 0) ||
+            getenv("PRINT_AST") != NULL) {
+            ast_print(parsed_ast, 0);
+        }
+    }
+    return result;
+}

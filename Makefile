@@ -7,7 +7,7 @@ CC = cc
 CFLAGS = -Wall -O2
 
 # All language parsers
-LANGUAGES = python c fortran javascript
+LANGUAGES = python c fortran javascript sql
 
 # Default target: build all parsers
 .PHONY: all
@@ -62,6 +62,19 @@ javascript/lex.yy.c: javascript/js.l javascript/y.tab.h
 javascript/y.tab.c javascript/y.tab.h: javascript/es51.y
 	cd javascript && $(abspath $(YACC)) -d es51.y
 
+# SQL parser
+.PHONY: sql
+sql: sql/parser
+
+sql/parser: sql/lex.yy.c sql/y.tab.c sql/ast.c
+	$(CC) $(CFLAGS) -o $@ sql/lex.yy.c sql/y.tab.c sql/ast.c
+
+sql/lex.yy.c: sql/sql.l sql/y.tab.h
+	cd sql && $(abspath $(LEX)) sql.l
+
+sql/y.tab.c sql/y.tab.h: sql/sql99.y
+	cd sql && $(abspath $(YACC)) -d sql99.y
+
 # Run tests
 .PHONY: check
 check: all
@@ -106,6 +119,16 @@ check: all
 			exit 1; \
 		fi; \
 	done
+	@echo "=== Running SQL parser tests ==="
+	@for f in sql/tests/*.sql; do \
+		printf "Testing $$f... "; \
+		if sql/parser < "$$f" >/dev/null 2>&1; then \
+			echo "OK"; \
+		else \
+			echo "FAILED"; \
+			exit 1; \
+		fi; \
+	done
 	@echo "=== All tests passed ==="
 
 # Syntax check megatest files with native compilers
@@ -144,6 +167,11 @@ clean:
 	rm -f javascript/y.tab.c javascript/y.tab.h
 	rm -f javascript/y.output
 	rm -f javascript/*.o
+	rm -f sql/parser
+	rm -f sql/lex.yy.c
+	rm -f sql/y.tab.c sql/y.tab.h
+	rm -f sql/y.output
+	rm -f sql/*.o
 	rm -f *.mod  # Fortran module files from 'make syntax'
 
 # Help target
@@ -163,6 +191,7 @@ help:
 	@echo "  c           - C99 parser"
 	@echo "  fortran     - Fortran 90 parser"
 	@echo "  javascript  - JavaScript ES5.1 parser"
+	@echo "  sql         - SQL:1999 parser"
 	@echo ""
 	@echo "Configuration:"
 	@echo "  LEX=$(LEX)"

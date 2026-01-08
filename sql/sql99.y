@@ -1,0 +1,1344 @@
+%{
+/*
+ * sql99.y - SQL:1999 Grammar
+ *
+ * POSIX yacc grammar for SQL:1999, demonstrating:
+ * - Query expressions with CTEs, set operations
+ * - SELECT with all clauses (FROM, WHERE, GROUP BY, HAVING, ORDER BY)
+ * - Joins (INNER, LEFT/RIGHT/FULL OUTER, CROSS, NATURAL)
+ * - DML (INSERT, UPDATE, DELETE)
+ * - DDL (CREATE/DROP TABLE/VIEW)
+ * - Expressions with proper precedence
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ast.h"
+
+extern int yylex(void);
+extern int yylineno;
+
+void yyerror(const char *s);
+
+AstNode *parsed_ast = NULL;
+%}
+
+%union {
+    long long ival;
+    double dval;
+    char *sval;
+    AstNode *node;
+    AstList *list;
+    Operator op;
+    JoinType jtype;
+    SetOpType setop;
+    DataTypeKind dtype;
+    AggregateType aggtype;
+    IntervalField ifield;
+    RefAction refact;
+    MatchType mtype;
+    TrimSpec trimspec;
+    QuantifierType qtype;
+    GroupingType gtype;
+    int ival_small;
+    bool bval;
+}
+
+/* Literal tokens */
+%token <ival> INTEGER_LITERAL
+%token <dval> DECIMAL_LITERAL
+%token <sval> STRING_LITERAL IDENTIFIER DELIMITED_IDENTIFIER
+%token <sval> BIT_STRING_LITERAL HEX_STRING_LITERAL
+
+/* Multi-char operators */
+%token NE LE GE CONCAT DOUBLE_COLON DOUBLE_PERIOD
+
+/* Keywords */
+%token KW_ABSOLUTE KW_ACTION KW_ADD KW_ALL KW_ALTER KW_AND KW_ANY KW_ARRAY
+%token KW_AS KW_ASC KW_AT KW_AUTHORIZATION KW_AVG
+%token KW_BEFORE KW_BEGIN KW_BETWEEN KW_BIGINT KW_BINARY KW_BIT KW_BLOB
+%token KW_BOOLEAN KW_BOTH KW_BY
+%token KW_CALL KW_CASCADE KW_CASCADED KW_CASE KW_CAST KW_CHAIN KW_CHAR
+%token KW_CHARACTER KW_CHAR_LENGTH KW_CHECK KW_CLOB KW_CLOSE KW_COALESCE
+%token KW_COLLATE KW_COLUMN KW_COMMIT KW_CONNECT KW_CONSTRAINT
+%token KW_CORRESPONDING KW_COUNT KW_CREATE KW_CROSS KW_CUBE KW_CURRENT
+%token KW_CURRENT_DATE KW_CURRENT_TIME KW_CURRENT_TIMESTAMP KW_CURRENT_USER
+%token KW_CURSOR
+%token KW_DATE KW_DAY KW_DEC KW_DECIMAL KW_DECLARE KW_DEFAULT KW_DEFERRABLE
+%token KW_DEFERRED KW_DELETE KW_DEPTH KW_DEREF KW_DESC KW_DISTINCT KW_DO
+%token KW_DOMAIN KW_DOUBLE KW_DROP
+%token KW_EACH KW_ELSE KW_END KW_ESCAPE KW_EVERY KW_EXCEPT KW_EXEC
+%token KW_EXECUTE KW_EXISTS KW_EXTERNAL KW_EXTRACT
+%token KW_FALSE KW_FETCH KW_FIRST KW_FLOAT KW_FOR KW_FOREIGN KW_FROM
+%token KW_FULL KW_FUNCTION
+%token KW_GLOBAL KW_GRANT KW_GROUP KW_GROUPING
+%token KW_HAVING KW_HOLD KW_HOUR
+%token KW_IDENTITY KW_IF KW_IMMEDIATE KW_IN KW_INDEX KW_INITIALLY KW_INNER
+%token KW_INOUT KW_INPUT KW_INSERT KW_INT KW_INTEGER KW_INTERSECT
+%token KW_INTERVAL KW_INTO KW_IS KW_ISOLATION
+%token KW_JOIN
+%token KW_KEY
+%token KW_LAST KW_LATERAL KW_LEADING KW_LEFT KW_LIKE KW_LOCAL KW_LOCALTIME
+%token KW_LOCALTIMESTAMP KW_LOWER
+%token KW_MATCH KW_MAX KW_MIN KW_MINUTE KW_MODIFIES KW_MODULE KW_MONTH
+%token KW_NATIONAL KW_NATURAL KW_NCHAR KW_NCLOB KW_NVARCHAR KW_NEW KW_NEXT KW_NO
+%token KW_NONE KW_NOT KW_NULL KW_NULLIF KW_NULLS KW_NUMERIC
+%token KW_OCTET_LENGTH KW_OF KW_OLD KW_ON KW_ONLY KW_OPEN KW_OPTION KW_OR
+%token KW_ORDER KW_OUT KW_OUTER KW_OVERLAPS
+%token KW_PARTIAL KW_POSITION KW_PRECISION KW_PRESERVE KW_PRIMARY KW_PRIOR KW_PROCEDURE
+%token KW_READ KW_REAL KW_RECURSIVE KW_REF KW_REFERENCES KW_REFERENCING
+%token KW_RELATIVE KW_RELEASE KW_REPEAT KW_RESTRICT KW_RESULT KW_RETURN
+%token KW_RETURNS KW_REVOKE KW_RIGHT KW_ROLE KW_ROLLBACK KW_ROLLUP
+%token KW_ROUTINE KW_ROW KW_ROWS
+%token KW_SAVEPOINT KW_SCHEMA KW_SCROLL KW_SEARCH KW_SECOND KW_SELECT
+%token KW_SESSION KW_SESSION_USER KW_SET KW_SETS KW_SIMILAR KW_SMALLINT
+%token KW_SOME KW_SPECIFIC KW_SQL KW_START KW_SUBSTRING KW_SUM
+%token KW_SYSTEM_USER
+%token KW_TABLE KW_TEMPORARY KW_THEN KW_TIME KW_TIMESTAMP KW_TIMEZONE_HOUR
+%token KW_TIMEZONE_MINUTE KW_TO KW_TRAILING KW_TRANSACTION KW_TREAT
+%token KW_TRIGGER KW_TRIM KW_TRUE
+%token KW_UNDER KW_UNION KW_UNIQUE KW_UNKNOWN KW_UNNEST KW_UPDATE KW_UPPER
+%token KW_USER KW_USING
+%token KW_VALUE KW_VALUES KW_VARCHAR KW_VARYING KW_VIEW
+%token KW_WHEN KW_WHENEVER KW_WHERE KW_WHILE KW_WITH KW_WITHIN KW_WITHOUT
+%token KW_WORK KW_WRITE
+%token KW_YEAR
+%token KW_ZONE
+
+/* Precedence (lowest to highest) */
+/* SUBQUERY_PREC is below parentheses - allows '(' expr ')' to win over subquery */
+%left SUBQUERY_PREC
+%left '(' ')'
+%left KW_OR
+%left KW_AND
+%right KW_NOT
+%nonassoc KW_IS
+%nonassoc KW_BETWEEN KW_IN KW_LIKE KW_SIMILAR
+%nonassoc '=' NE '<' '>' LE GE
+%left CONCAT
+%left '+' '-'
+%left '*' '/' '%'
+%right UMINUS UPLUS
+
+/* Non-terminal types */
+%type <node> sql_script stmt query_expr query_body query_term query_primary
+%type <node> simple_table select_stmt table_expr from_clause where_clause
+%type <node> group_by_clause having_clause order_by_clause with_clause
+%type <node> table_ref table_primary joined_table join_condition
+%type <node> scalar_expr value_primary
+%type <node> select_item column_ref qualified_name table_name
+%type <node> case_expr case_simple case_searched when_clause
+%type <node> func_expr aggregate_expr cast_expr
+%type <node> subquery literal data_type interval_qualifier
+%type <node> insert_stmt update_stmt delete_stmt set_clause
+%type <node> create_table_stmt create_view_stmt drop_stmt
+%type <node> column_def column_constraint table_constraint table_element
+%type <node> references_clause default_clause
+%type <node> commit_stmt rollback_stmt savepoint_stmt
+%type <node> cte sort_spec grouping_element grouping_set values_clause row_constructor
+%type <list> stmt_list select_list select_item_list from_list expr_list column_list
+%type <list> when_clause_list cte_list sort_spec_list grouping_list grouping_set_list
+%type <list> table_element_list constraint_list
+%type <list> set_clause_list row_list identifier_list opt_column_list
+%type <sval> identifier opt_alias
+%type <jtype> join_type outer_join_type
+%type <setop> set_op
+%type <dtype> char_type numeric_type datetime_type
+%type <aggtype> aggregate_func
+%type <ifield> datetime_field
+%type <refact> ref_action
+%type <bval> opt_all_distinct opt_recursive set_quantifier_opt
+%type <bval> opt_asc_desc opt_cascade
+%type <ival_small> nulls_option
+
+%start sql_script
+
+%%
+
+/* ========== Top Level ========== */
+
+sql_script
+    : stmt_list opt_semicolon
+        { parsed_ast = ast_script($1); }
+    ;
+
+opt_semicolon
+    : /* empty */
+    | ';'
+    ;
+
+stmt_list
+    : stmt
+        { $$ = ast_list_single($1); }
+    | stmt_list ';' stmt
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+stmt
+    : query_expr
+        { $$ = $1; }
+    | insert_stmt
+        { $$ = $1; }
+    | update_stmt
+        { $$ = $1; }
+    | delete_stmt
+        { $$ = $1; }
+    | create_table_stmt
+        { $$ = $1; }
+    | create_view_stmt
+        { $$ = $1; }
+    | drop_stmt
+        { $$ = $1; }
+    | commit_stmt
+        { $$ = $1; }
+    | rollback_stmt
+        { $$ = $1; }
+    | savepoint_stmt
+        { $$ = $1; }
+    | /* empty */
+        { $$ = ast_empty_stmt(); }
+    ;
+
+/* ========== Query Expression ========== */
+
+query_expr
+    : with_clause query_body order_by_clause
+        { $$ = ast_query($1, $2, $3); }
+    | with_clause query_body
+        { $$ = ast_query($1, $2, NULL); }
+    | query_body order_by_clause
+        { $$ = ast_query(NULL, $1, $2); }
+    | query_body
+        { $$ = ast_query(NULL, $1, NULL); }
+    ;
+
+with_clause
+    : KW_WITH opt_recursive cte_list
+        { $$ = ast_with($2, $3); }
+    ;
+
+opt_recursive
+    : KW_RECURSIVE
+        { $$ = true; }
+    | /* empty */
+        { $$ = false; }
+    ;
+
+cte_list
+    : cte
+        { $$ = ast_list_single($1); }
+    | cte_list ',' cte
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+cte
+    : identifier opt_column_list KW_AS '(' query_expr ')'
+        { $$ = ast_cte($1, $2, $5); free($1); }
+    ;
+
+opt_column_list
+    : '(' identifier_list ')'
+        { $$ = $2; }
+    | /* empty */
+        { $$ = NULL; }
+    ;
+
+query_body
+    : query_term
+        { $$ = $1; }
+    | query_body set_op opt_all_distinct query_term
+        { $$ = ast_set_op($2, $3, $1, $4); }
+    ;
+
+set_op
+    : KW_UNION
+        { $$ = SETOP_UNION; }
+    | KW_INTERSECT
+        { $$ = SETOP_INTERSECT; }
+    | KW_EXCEPT
+        { $$ = SETOP_EXCEPT; }
+    ;
+
+opt_all_distinct
+    : KW_ALL
+        { $$ = true; }
+    | KW_DISTINCT
+        { $$ = false; }
+    | /* empty */
+        { $$ = false; }
+    ;
+
+query_term
+    : query_primary
+        { $$ = $1; }
+    ;
+
+query_primary
+    : simple_table
+        { $$ = $1; }
+    | '(' query_expr ')'
+        { $$ = $2; }
+    ;
+
+simple_table
+    : select_stmt
+        { $$ = $1; }
+    | values_clause
+        { $$ = $1; }
+    | KW_TABLE table_name
+        { $$ = ast_select(false, false, ast_list_single(ast_select_item(ast_star(), NULL)), ast_from(ast_list_single(ast_table_ref($2, NULL, NULL))), NULL, NULL, NULL); }
+    ;
+
+values_clause
+    : KW_VALUES row_list
+        { $$ = ast_values($2); }
+    ;
+
+row_list
+    : row_constructor
+        { $$ = ast_list_single($1); }
+    | row_list ',' row_constructor
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+row_constructor
+    : '(' expr_list ')'
+        { $$ = ast_row($2); }
+    | KW_ROW '(' expr_list ')'
+        { $$ = ast_row($3); }
+    ;
+
+/* ========== SELECT Statement ========== */
+
+select_stmt
+    : KW_SELECT set_quantifier_opt select_list table_expr
+        {
+            bool is_distinct = $2;
+            $$ = ast_select(is_distinct, !is_distinct && $2 == false, $3,
+                            $4 ? ((AstNode*)$4)->data.select_stmt.from : NULL,
+                            $4 ? ((AstNode*)$4)->data.select_stmt.where : NULL,
+                            $4 ? ((AstNode*)$4)->data.select_stmt.group_by : NULL,
+                            $4 ? ((AstNode*)$4)->data.select_stmt.having : NULL);
+        }
+    | KW_SELECT set_quantifier_opt select_list
+        { $$ = ast_select($2, false, $3, NULL, NULL, NULL, NULL); }
+    ;
+
+set_quantifier_opt
+    : KW_DISTINCT
+        { $$ = true; }
+    | KW_ALL
+        { $$ = false; }
+    | /* empty */
+        { $$ = false; }
+    ;
+
+select_list
+    : '*'
+        { $$ = ast_list_single(ast_select_item(ast_star(), NULL)); }
+    | select_item_list
+        { $$ = $1; }
+    ;
+
+select_item_list
+    : select_item
+        { $$ = ast_list_single($1); }
+    | select_item_list ',' select_item
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+select_item
+    : scalar_expr opt_alias
+        { $$ = ast_select_item($1, $2); if ($2) free($2); }
+    | identifier '.' '*'
+        {
+            AstList *parts = ast_list_single(ast_ident($1));
+            $$ = ast_select_item(ast_qualified_star(parts), NULL);
+            free($1);
+        }
+    | identifier '.' identifier '.' '*'
+        {
+            AstList *parts = ast_list_new();
+            ast_list_append(parts, ast_ident($1));
+            ast_list_append(parts, ast_ident($3));
+            $$ = ast_select_item(ast_qualified_star(parts), NULL);
+            free($1); free($3);
+        }
+    ;
+
+opt_alias
+    : KW_AS identifier
+        { $$ = $2; }
+    | identifier
+        { $$ = $1; }
+    | /* empty */
+        { $$ = NULL; }
+    ;
+
+table_expr
+    : from_clause where_clause group_by_clause having_clause
+        {
+            AstNode *n = ast_select(false, false, NULL, $1, $2, $3, $4);
+            $$ = n;
+        }
+    | from_clause where_clause group_by_clause
+        {
+            AstNode *n = ast_select(false, false, NULL, $1, $2, $3, NULL);
+            $$ = n;
+        }
+    | from_clause where_clause
+        {
+            AstNode *n = ast_select(false, false, NULL, $1, $2, NULL, NULL);
+            $$ = n;
+        }
+    | from_clause
+        {
+            AstNode *n = ast_select(false, false, NULL, $1, NULL, NULL, NULL);
+            $$ = n;
+        }
+    ;
+
+/* ========== FROM Clause ========== */
+
+from_clause
+    : KW_FROM from_list
+        { $$ = ast_from($2); }
+    ;
+
+from_list
+    : table_ref
+        { $$ = ast_list_single($1); }
+    | from_list ',' table_ref
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+table_ref
+    : table_primary
+        { $$ = $1; }
+    | joined_table
+        { $$ = $1; }
+    ;
+
+table_primary
+    : table_name opt_alias
+        { $$ = ast_table_ref($1, $2, NULL); if ($2) free($2); }
+    | '(' query_expr ')' KW_AS identifier opt_column_list
+        { $$ = ast_derived_table($2, $5, $6); free($5); }
+    | '(' query_expr ')' identifier opt_column_list
+        { $$ = ast_derived_table($2, $4, $5); free($4); }
+    | KW_LATERAL '(' query_expr ')' KW_AS identifier
+        { $$ = ast_table_ref(ast_lateral($3), $6, NULL); free($6); }
+    | '(' joined_table ')'
+        { $$ = $2; }
+    ;
+
+joined_table
+    : table_ref KW_CROSS KW_JOIN table_primary
+        { $$ = ast_join(JOIN_CROSS, $1, $4, NULL); }
+    | table_ref join_type KW_JOIN table_ref join_condition
+        { $$ = ast_join($2, $1, $4, $5); }
+    | table_ref KW_JOIN table_ref join_condition
+        { $$ = ast_join(JOIN_INNER, $1, $3, $4); }
+    | table_ref KW_NATURAL join_type KW_JOIN table_primary
+        { $$ = ast_join(JOIN_NATURAL, $1, $5, NULL); }
+    | table_ref KW_NATURAL KW_JOIN table_primary
+        { $$ = ast_join(JOIN_NATURAL, $1, $4, NULL); }
+    ;
+
+join_type
+    : KW_INNER
+        { $$ = JOIN_INNER; }
+    | outer_join_type KW_OUTER
+        { $$ = $1; }
+    | outer_join_type
+        { $$ = $1; }
+    ;
+
+outer_join_type
+    : KW_LEFT
+        { $$ = JOIN_LEFT; }
+    | KW_RIGHT
+        { $$ = JOIN_RIGHT; }
+    | KW_FULL
+        { $$ = JOIN_FULL; }
+    ;
+
+join_condition
+    : KW_ON scalar_expr
+        { $$ = ast_join_on($2); }
+    | KW_USING '(' identifier_list ')'
+        {
+            AstList *cols = ast_list_new();
+            for (int i = 0; i < $3->count; i++) {
+                ast_list_append(cols, $3->items[i]);
+            }
+            $$ = ast_join_using(cols);
+        }
+    ;
+
+/* ========== WHERE Clause ========== */
+
+where_clause
+    : KW_WHERE scalar_expr
+        { $$ = ast_where($2); }
+    | /* empty */
+        { $$ = NULL; }
+    ;
+
+/* ========== GROUP BY Clause ========== */
+
+group_by_clause
+    : KW_GROUP KW_BY grouping_list
+        { $$ = ast_group_by($3); }
+    | /* empty */
+        { $$ = NULL; }
+    ;
+
+grouping_list
+    : grouping_element
+        { $$ = ast_list_single($1); }
+    | grouping_list ',' grouping_element
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+grouping_element
+    : column_ref
+        { $$ = ast_grouping_elem(GRP_COLUMN, ast_list_single($1)); }
+    | KW_ROLLUP '(' column_list ')'
+        { $$ = ast_grouping_elem(GRP_ROLLUP, $3); }
+    | KW_CUBE '(' column_list ')'
+        { $$ = ast_grouping_elem(GRP_CUBE, $3); }
+    | KW_GROUPING KW_SETS '(' grouping_set_list ')'
+        { $$ = ast_grouping_elem(GRP_GROUPING_SETS, $4); }
+    | '(' ')'
+        { $$ = ast_grouping_elem(GRP_EMPTY, NULL); }
+    | '(' column_list ')'
+        { $$ = ast_grouping_elem(GRP_COLUMNS, $2); }
+    ;
+
+/* Grouping set list for GROUPING SETS clause */
+grouping_set_list
+    : grouping_set
+        { $$ = ast_list_single($1); }
+    | grouping_set_list ',' grouping_set
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+grouping_set
+    : '(' ')'
+        { $$ = ast_grouping_elem(GRP_EMPTY, NULL); }
+    | '(' column_list ')'
+        { $$ = ast_grouping_elem(GRP_COLUMNS, $2); }
+    ;
+
+/* ========== HAVING Clause ========== */
+
+having_clause
+    : KW_HAVING scalar_expr
+        { $$ = ast_having($2); }
+    | /* empty */
+        { $$ = NULL; }
+    ;
+
+/* ========== ORDER BY Clause ========== */
+
+order_by_clause
+    : KW_ORDER KW_BY sort_spec_list
+        { $$ = ast_order_by($3); }
+    ;
+
+sort_spec_list
+    : sort_spec
+        { $$ = ast_list_single($1); }
+    | sort_spec_list ',' sort_spec
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+sort_spec
+    : scalar_expr opt_asc_desc nulls_option
+        {
+            bool nulls_first = false, nulls_last = false;
+            if ($3 == 1) nulls_first = true;
+            else if ($3 == 2) nulls_last = true;
+            $$ = ast_sort_spec($1, $2, nulls_first, nulls_last);
+        }
+    ;
+
+opt_asc_desc
+    : KW_ASC
+        { $$ = false; }
+    | KW_DESC
+        { $$ = true; }
+    | /* empty */
+        { $$ = false; }
+    ;
+
+nulls_option
+    : KW_NULLS KW_FIRST
+        { $$ = 1; }
+    | KW_NULLS KW_LAST
+        { $$ = 2; }
+    | /* empty */
+        { $$ = 0; }
+    ;
+
+/* ========== Expressions ========== */
+
+/*
+ * Unified expression hierarchy following MySQL's approach.
+ * All operators (AND, OR, NOT, comparisons, arithmetic) are handled by scalar_expr.
+ * Parentheses are resolved via precedence: '(' expr ')' wins over subquery.
+ *
+ * Key insight from MySQL: SUBQUERY_PREC < '(' ')' precedence
+ * This allows (NOT a) to parse as parenthesized expr, not attempted subquery.
+ */
+
+scalar_expr
+    /* Boolean operators (lowest precedence) */
+    : scalar_expr KW_OR scalar_expr
+        { $$ = ast_binop(OP_OR, $1, $3); }
+    | scalar_expr KW_AND scalar_expr
+        { $$ = ast_binop(OP_AND, $1, $3); }
+    | KW_NOT scalar_expr
+        { $$ = ast_unaryop(OP_NOT, $2); }
+    /* IS tests */
+    | scalar_expr KW_IS KW_NULL
+        { $$ = ast_is_null($1, false); }
+    | scalar_expr KW_IS KW_NOT KW_NULL
+        { $$ = ast_is_null($1, true); }
+    | scalar_expr KW_IS KW_TRUE
+        { $$ = ast_is_bool($1, AST_IS_TRUE); }
+    | scalar_expr KW_IS KW_NOT KW_TRUE
+        { $$ = ast_is_bool($1, AST_IS_NOT_TRUE); }
+    | scalar_expr KW_IS KW_FALSE
+        { $$ = ast_is_bool($1, AST_IS_FALSE); }
+    | scalar_expr KW_IS KW_NOT KW_FALSE
+        { $$ = ast_is_bool($1, AST_IS_NOT_FALSE); }
+    | scalar_expr KW_IS KW_UNKNOWN
+        { $$ = ast_is_bool($1, AST_IS_UNKNOWN); }
+    | scalar_expr KW_IS KW_NOT KW_UNKNOWN
+        { $$ = ast_is_bool($1, AST_IS_NOT_UNKNOWN); }
+    /* Comparison operators */
+    | scalar_expr '=' scalar_expr
+        { $$ = ast_binop(OP_EQ, $1, $3); }
+    | scalar_expr NE scalar_expr
+        { $$ = ast_binop(OP_NE, $1, $3); }
+    | scalar_expr '<' scalar_expr
+        { $$ = ast_binop(OP_LT, $1, $3); }
+    | scalar_expr '>' scalar_expr
+        { $$ = ast_binop(OP_GT, $1, $3); }
+    | scalar_expr LE scalar_expr
+        { $$ = ast_binop(OP_LE, $1, $3); }
+    | scalar_expr GE scalar_expr
+        { $$ = ast_binop(OP_GE, $1, $3); }
+    /* Predicates */
+    | scalar_expr KW_BETWEEN scalar_expr KW_AND scalar_expr
+        { $$ = ast_between($1, $3, $5, false); }
+    | scalar_expr KW_NOT KW_BETWEEN scalar_expr KW_AND scalar_expr
+        { $$ = ast_between($1, $4, $6, true); }
+    | scalar_expr KW_IN '(' expr_list ')'
+        { $$ = ast_in_list($1, $4, false); }
+    | scalar_expr KW_NOT KW_IN '(' expr_list ')'
+        { $$ = ast_in_list($1, $5, true); }
+    | scalar_expr KW_IN subquery
+        { $$ = ast_in_subquery($1, $3, false); }
+    | scalar_expr KW_NOT KW_IN subquery
+        { $$ = ast_in_subquery($1, $4, true); }
+    | scalar_expr KW_LIKE scalar_expr
+        { $$ = ast_like($1, $3, NULL, false); }
+    | scalar_expr KW_LIKE scalar_expr KW_ESCAPE scalar_expr
+        { $$ = ast_like($1, $3, $5, false); }
+    | scalar_expr KW_NOT KW_LIKE scalar_expr
+        { $$ = ast_like($1, $4, NULL, true); }
+    | scalar_expr KW_NOT KW_LIKE scalar_expr KW_ESCAPE scalar_expr
+        { $$ = ast_like($1, $4, $6, true); }
+    | scalar_expr KW_SIMILAR KW_TO scalar_expr
+        { $$ = ast_similar_to($1, $4, NULL, false); }
+    | scalar_expr KW_SIMILAR KW_TO scalar_expr KW_ESCAPE scalar_expr
+        { $$ = ast_similar_to($1, $4, $6, false); }
+    | scalar_expr KW_NOT KW_SIMILAR KW_TO scalar_expr
+        { $$ = ast_similar_to($1, $5, NULL, true); }
+    | scalar_expr KW_NOT KW_SIMILAR KW_TO scalar_expr KW_ESCAPE scalar_expr
+        { $$ = ast_similar_to($1, $5, $7, true); }
+    | KW_EXISTS subquery
+        { $$ = ast_exists($2); }
+    | KW_UNIQUE subquery
+        { $$ = ast_unique_pred($2); }
+    /* Quantified comparisons */
+    | scalar_expr '=' KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_EQ, QUANT_ANY, $1, $4); }
+    | scalar_expr '=' KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_EQ, QUANT_SOME, $1, $4); }
+    | scalar_expr '=' KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_EQ, QUANT_ALL, $1, $4); }
+    | scalar_expr NE KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_NE, QUANT_ANY, $1, $4); }
+    | scalar_expr NE KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_NE, QUANT_SOME, $1, $4); }
+    | scalar_expr NE KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_NE, QUANT_ALL, $1, $4); }
+    | scalar_expr '<' KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_LT, QUANT_ANY, $1, $4); }
+    | scalar_expr '<' KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_LT, QUANT_SOME, $1, $4); }
+    | scalar_expr '<' KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_LT, QUANT_ALL, $1, $4); }
+    | scalar_expr '>' KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_GT, QUANT_ANY, $1, $4); }
+    | scalar_expr '>' KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_GT, QUANT_SOME, $1, $4); }
+    | scalar_expr '>' KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_GT, QUANT_ALL, $1, $4); }
+    | scalar_expr LE KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_LE, QUANT_ANY, $1, $4); }
+    | scalar_expr LE KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_LE, QUANT_SOME, $1, $4); }
+    | scalar_expr LE KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_LE, QUANT_ALL, $1, $4); }
+    | scalar_expr GE KW_ANY subquery
+        { $$ = ast_quantified_comp(OP_GE, QUANT_ANY, $1, $4); }
+    | scalar_expr GE KW_SOME subquery
+        { $$ = ast_quantified_comp(OP_GE, QUANT_SOME, $1, $4); }
+    | scalar_expr GE KW_ALL subquery
+        { $$ = ast_quantified_comp(OP_GE, QUANT_ALL, $1, $4); }
+    /* String/numeric operators */
+    | scalar_expr CONCAT scalar_expr
+        { $$ = ast_binop(OP_CONCAT, $1, $3); }
+    | scalar_expr '+' scalar_expr
+        { $$ = ast_binop(OP_ADD, $1, $3); }
+    | scalar_expr '-' scalar_expr
+        { $$ = ast_binop(OP_SUB, $1, $3); }
+    | scalar_expr '*' scalar_expr
+        { $$ = ast_binop(OP_MUL, $1, $3); }
+    | scalar_expr '/' scalar_expr
+        { $$ = ast_binop(OP_DIV, $1, $3); }
+    | scalar_expr '%' scalar_expr
+        { $$ = ast_binop(OP_MOD, $1, $3); }
+    | '-' scalar_expr %prec UMINUS
+        { $$ = ast_unaryop(OP_UNARY_MINUS, $2); }
+    | '+' scalar_expr %prec UPLUS
+        { $$ = ast_unaryop(OP_UNARY_PLUS, $2); }
+    /* Primary values */
+    | value_primary
+        { $$ = $1; }
+    ;
+
+/* Value primary - terminals and parenthesized expressions */
+value_primary
+    : literal
+        { $$ = $1; }
+    | column_ref
+        { $$ = $1; }
+    | func_expr
+        { $$ = $1; }
+    | aggregate_expr
+        { $$ = $1; }
+    | cast_expr
+        { $$ = $1; }
+    | case_expr
+        { $$ = $1; }
+    /* Parenthesized expression - higher precedence than subquery */
+    | '(' scalar_expr ')'
+        { $$ = $2; }
+    /* Subquery - lower precedence via SUBQUERY_PREC */
+    | subquery %prec SUBQUERY_PREC
+        { $$ = ast_scalar_subquery($1->data.subquery.query); }
+    | KW_NULL
+        { $$ = ast_null_lit(); }
+    | KW_TRUE
+        { $$ = ast_bool_lit(1); }
+    | KW_FALSE
+        { $$ = ast_bool_lit(0); }
+    | KW_UNKNOWN
+        { $$ = ast_ident("UNKNOWN"); }
+    | KW_DEFAULT
+        { $$ = ast_ident("DEFAULT"); }
+    ;
+
+subquery
+    : '(' query_expr ')'
+        { $$ = ast_subquery($2); }
+    ;
+
+/* ========== Literals ========== */
+
+literal
+    : INTEGER_LITERAL
+        { $$ = ast_int_lit($1); }
+    | DECIMAL_LITERAL
+        { $$ = ast_decimal_lit($1); }
+    | STRING_LITERAL
+        { $$ = ast_string_lit($1); free($1); }
+    | BIT_STRING_LITERAL
+        { $$ = ast_bit_lit($1); free($1); }
+    | HEX_STRING_LITERAL
+        { $$ = ast_hex_lit($1); free($1); }
+    | KW_DATE STRING_LITERAL
+        { $$ = ast_date_lit($2); free($2); }
+    | KW_TIME STRING_LITERAL
+        { $$ = ast_time_lit($2); free($2); }
+    | KW_TIMESTAMP STRING_LITERAL
+        { $$ = ast_timestamp_lit($2); free($2); }
+    | KW_INTERVAL STRING_LITERAL interval_qualifier
+        { $$ = ast_interval_lit($2); free($2); }
+    ;
+
+/* ========== Column and Table References ========== */
+
+column_ref
+    : identifier
+        { $$ = ast_column_ref(ast_list_single(ast_ident($1))); free($1); }
+    | identifier '.' identifier
+        {
+            AstList *parts = ast_list_new();
+            ast_list_append(parts, ast_ident($1));
+            ast_list_append(parts, ast_ident($3));
+            $$ = ast_column_ref(parts);
+            free($1); free($3);
+        }
+    | identifier '.' identifier '.' identifier
+        {
+            AstList *parts = ast_list_new();
+            ast_list_append(parts, ast_ident($1));
+            ast_list_append(parts, ast_ident($3));
+            ast_list_append(parts, ast_ident($5));
+            $$ = ast_column_ref(parts);
+            free($1); free($3); free($5);
+        }
+    ;
+
+qualified_name
+    : identifier
+        { $$ = ast_qualified_name(ast_list_single(ast_ident($1))); free($1); }
+    | identifier '.' identifier
+        {
+            AstList *parts = ast_list_new();
+            ast_list_append(parts, ast_ident($1));
+            ast_list_append(parts, ast_ident($3));
+            $$ = ast_qualified_name(parts);
+            free($1); free($3);
+        }
+    | identifier '.' identifier '.' identifier
+        {
+            AstList *parts = ast_list_new();
+            ast_list_append(parts, ast_ident($1));
+            ast_list_append(parts, ast_ident($3));
+            ast_list_append(parts, ast_ident($5));
+            $$ = ast_qualified_name(parts);
+            free($1); free($3); free($5);
+        }
+    ;
+
+table_name
+    : qualified_name
+        { $$ = $1; }
+    ;
+
+identifier
+    : IDENTIFIER
+        { $$ = $1; }
+    | DELIMITED_IDENTIFIER
+        { $$ = $1; }
+    ;
+
+identifier_list
+    : identifier
+        { $$ = ast_list_single(ast_ident($1)); free($1); }
+    | identifier_list ',' identifier
+        { ast_list_append($1, ast_ident($3)); free($3); $$ = $1; }
+    ;
+
+column_list
+    : column_ref
+        { $$ = ast_list_single($1); }
+    | column_list ',' column_ref
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+expr_list
+    : scalar_expr
+        { $$ = ast_list_single($1); }
+    | expr_list ',' scalar_expr
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+/* ========== Functions ========== */
+
+func_expr
+    : identifier '(' ')'
+        { $$ = ast_func_call($1, NULL); free($1); }
+    | identifier '(' expr_list ')'
+        { $$ = ast_func_call($1, $3); free($1); }
+    | KW_COALESCE '(' expr_list ')'
+        { $$ = ast_coalesce($3); }
+    | KW_NULLIF '(' scalar_expr ',' scalar_expr ')'
+        { $$ = ast_nullif($3, $5); }
+    | KW_SUBSTRING '(' scalar_expr KW_FROM scalar_expr ')'
+        { $$ = ast_substring($3, $5, NULL); }
+    | KW_SUBSTRING '(' scalar_expr KW_FROM scalar_expr KW_FOR scalar_expr ')'
+        { $$ = ast_substring($3, $5, $7); }
+    | KW_TRIM '(' scalar_expr ')'
+        { $$ = ast_trim(TRIM_BOTH, NULL, $3); }
+    | KW_TRIM '(' KW_LEADING KW_FROM scalar_expr ')'
+        { $$ = ast_trim(TRIM_LEADING, NULL, $5); }
+    | KW_TRIM '(' KW_LEADING scalar_expr KW_FROM scalar_expr ')'
+        { $$ = ast_trim(TRIM_LEADING, $4, $6); }
+    | KW_TRIM '(' KW_TRAILING KW_FROM scalar_expr ')'
+        { $$ = ast_trim(TRIM_TRAILING, NULL, $5); }
+    | KW_TRIM '(' KW_TRAILING scalar_expr KW_FROM scalar_expr ')'
+        { $$ = ast_trim(TRIM_TRAILING, $4, $6); }
+    | KW_TRIM '(' KW_BOTH KW_FROM scalar_expr ')'
+        { $$ = ast_trim(TRIM_BOTH, NULL, $5); }
+    | KW_TRIM '(' KW_BOTH scalar_expr KW_FROM scalar_expr ')'
+        { $$ = ast_trim(TRIM_BOTH, $4, $6); }
+    | KW_TRIM '(' scalar_expr KW_FROM scalar_expr ')'
+        { $$ = ast_trim(TRIM_BOTH, $3, $5); }
+    | KW_POSITION '(' scalar_expr KW_IN scalar_expr ')'
+        { $$ = ast_position($3, $5); }
+    | KW_EXTRACT '(' datetime_field KW_FROM scalar_expr ')'
+        { $$ = ast_extract($3, $5); }
+    | KW_UPPER '(' scalar_expr ')'
+        { $$ = ast_upper($3); }
+    | KW_LOWER '(' scalar_expr ')'
+        { $$ = ast_lower($3); }
+    | KW_CHAR_LENGTH '(' scalar_expr ')'
+        { $$ = ast_char_length($3); }
+    | KW_OCTET_LENGTH '(' scalar_expr ')'
+        { $$ = ast_octet_length($3); }
+    | KW_CURRENT_DATE
+        { $$ = ast_func_call("CURRENT_DATE", NULL); }
+    | KW_CURRENT_TIME
+        { $$ = ast_func_call("CURRENT_TIME", NULL); }
+    | KW_CURRENT_TIMESTAMP
+        { $$ = ast_func_call("CURRENT_TIMESTAMP", NULL); }
+    | KW_LOCALTIME
+        { $$ = ast_func_call("LOCALTIME", NULL); }
+    | KW_LOCALTIMESTAMP
+        { $$ = ast_func_call("LOCALTIMESTAMP", NULL); }
+    | KW_CURRENT_USER
+        { $$ = ast_func_call("CURRENT_USER", NULL); }
+    | KW_SESSION_USER
+        { $$ = ast_func_call("SESSION_USER", NULL); }
+    | KW_SYSTEM_USER
+        { $$ = ast_func_call("SYSTEM_USER", NULL); }
+    | KW_USER
+        { $$ = ast_func_call("USER", NULL); }
+    ;
+
+datetime_field
+    : KW_YEAR
+        { $$ = INTV_YEAR; }
+    | KW_MONTH
+        { $$ = INTV_MONTH; }
+    | KW_DAY
+        { $$ = INTV_DAY; }
+    | KW_HOUR
+        { $$ = INTV_HOUR; }
+    | KW_MINUTE
+        { $$ = INTV_MINUTE; }
+    | KW_SECOND
+        { $$ = INTV_SECOND; }
+    ;
+
+aggregate_expr
+    : aggregate_func '(' opt_all_distinct scalar_expr ')'
+        { $$ = ast_aggregate($1, $3, $4); }
+    | KW_COUNT '(' '*' ')'
+        { $$ = ast_aggregate(AGG_COUNT_STAR, false, NULL); }
+    | KW_COUNT '(' opt_all_distinct scalar_expr ')'
+        { $$ = ast_aggregate(AGG_COUNT, $3, $4); }
+    ;
+
+aggregate_func
+    : KW_SUM
+        { $$ = AGG_SUM; }
+    | KW_AVG
+        { $$ = AGG_AVG; }
+    | KW_MIN
+        { $$ = AGG_MIN; }
+    | KW_MAX
+        { $$ = AGG_MAX; }
+    | KW_EVERY
+        { $$ = AGG_EVERY; }
+    ;
+
+cast_expr
+    : KW_CAST '(' scalar_expr KW_AS data_type ')'
+        { $$ = ast_cast($3, $5); }
+    ;
+
+/* ========== CASE Expressions ========== */
+
+case_expr
+    : case_simple
+        { $$ = $1; }
+    | case_searched
+        { $$ = $1; }
+    ;
+
+case_simple
+    : KW_CASE scalar_expr when_clause_list KW_ELSE scalar_expr KW_END
+        { $$ = ast_case_simple($2, $3, $5); }
+    | KW_CASE scalar_expr when_clause_list KW_END
+        { $$ = ast_case_simple($2, $3, NULL); }
+    ;
+
+case_searched
+    : KW_CASE when_clause_list KW_ELSE scalar_expr KW_END
+        { $$ = ast_case_searched($2, $4); }
+    | KW_CASE when_clause_list KW_END
+        { $$ = ast_case_searched($2, NULL); }
+    ;
+
+when_clause_list
+    : when_clause
+        { $$ = ast_list_single($1); }
+    | when_clause_list when_clause
+        { ast_list_append($1, $2); $$ = $1; }
+    ;
+
+when_clause
+    : KW_WHEN scalar_expr KW_THEN scalar_expr
+        { $$ = ast_when_clause($2, $4); }
+    ;
+
+/* ========== Data Types ========== */
+
+data_type
+    : char_type
+        { $$ = ast_data_type($1, 0, 0, false, NULL); }
+    | char_type '(' INTEGER_LITERAL ')'
+        { $$ = ast_data_type($1, (int)$3, 0, false, NULL); }
+    | numeric_type
+        { $$ = ast_data_type($1, 0, 0, false, NULL); }
+    | numeric_type '(' INTEGER_LITERAL ')'
+        { $$ = ast_data_type($1, (int)$3, 0, false, NULL); }
+    | numeric_type '(' INTEGER_LITERAL ',' INTEGER_LITERAL ')'
+        { $$ = ast_data_type($1, (int)$3, (int)$5, false, NULL); }
+    | datetime_type
+        { $$ = ast_data_type($1, 0, 0, false, NULL); }
+    | datetime_type KW_WITH KW_TIME KW_ZONE
+        { $$ = ast_data_type($1, 0, 0, true, NULL); }
+    | datetime_type KW_WITHOUT KW_TIME KW_ZONE
+        { $$ = ast_data_type($1, 0, 0, false, NULL); }
+    | KW_INTERVAL interval_qualifier
+        { $$ = ast_data_type(DT_INTERVAL, 0, 0, false, $2); }
+    | KW_BOOLEAN
+        { $$ = ast_data_type(DT_BOOLEAN, 0, 0, false, NULL); }
+    | KW_BLOB
+        { $$ = ast_data_type(DT_BLOB, 0, 0, false, NULL); }
+    | KW_BLOB '(' INTEGER_LITERAL ')'
+        { $$ = ast_data_type(DT_BLOB, (int)$3, 0, false, NULL); }
+    ;
+
+char_type
+    : KW_CHAR
+        { $$ = DT_CHAR; }
+    | KW_CHARACTER
+        { $$ = DT_CHAR; }
+    | KW_VARCHAR
+        { $$ = DT_VARCHAR; }
+    | KW_CHARACTER KW_VARYING
+        { $$ = DT_VARCHAR; }
+    | KW_CHAR KW_VARYING
+        { $$ = DT_VARCHAR; }
+    | KW_CLOB
+        { $$ = DT_CLOB; }
+    | KW_NCHAR
+        { $$ = DT_NCHAR; }
+    | KW_NATIONAL KW_CHAR
+        { $$ = DT_NCHAR; }
+    | KW_NATIONAL KW_CHARACTER
+        { $$ = DT_NCHAR; }
+    | KW_NCHAR KW_VARYING
+        { $$ = DT_NVARCHAR; }
+    | KW_NVARCHAR
+        { $$ = DT_NVARCHAR; }
+    | KW_NCLOB
+        { $$ = DT_NCLOB; }
+    ;
+
+numeric_type
+    : KW_SMALLINT
+        { $$ = DT_SMALLINT; }
+    | KW_INTEGER
+        { $$ = DT_INTEGER; }
+    | KW_INT
+        { $$ = DT_INTEGER; }
+    | KW_BIGINT
+        { $$ = DT_BIGINT; }
+    | KW_NUMERIC
+        { $$ = DT_NUMERIC; }
+    | KW_DECIMAL
+        { $$ = DT_DECIMAL; }
+    | KW_DEC
+        { $$ = DT_DECIMAL; }
+    | KW_FLOAT
+        { $$ = DT_FLOAT; }
+    | KW_REAL
+        { $$ = DT_REAL; }
+    | KW_DOUBLE KW_PRECISION
+        { $$ = DT_DOUBLE; }
+    ;
+
+datetime_type
+    : KW_DATE
+        { $$ = DT_DATE; }
+    | KW_TIME
+        { $$ = DT_TIME; }
+    | KW_TIMESTAMP
+        { $$ = DT_TIMESTAMP; }
+    ;
+
+interval_qualifier
+    : datetime_field KW_TO datetime_field
+        { $$ = ast_interval_qual($1, $3, 0, 0); }
+    | datetime_field
+        { $$ = ast_interval_qual($1, $1, 0, 0); }
+    ;
+
+/* ========== DML Statements ========== */
+
+insert_stmt
+    : KW_INSERT KW_INTO table_name opt_column_list KW_VALUES row_list
+        { $$ = ast_insert($3, $4, ast_values($6)); }
+    | KW_INSERT KW_INTO table_name opt_column_list query_expr
+        { $$ = ast_insert($3, $4, $5); }
+    | KW_INSERT KW_INTO table_name KW_DEFAULT KW_VALUES
+        { $$ = ast_insert($3, NULL, ast_default_values()); }
+    ;
+
+update_stmt
+    : KW_UPDATE table_name KW_SET set_clause_list where_clause
+        { $$ = ast_update($2, $4, $5); }
+    | KW_UPDATE table_name KW_SET set_clause_list
+        { $$ = ast_update($2, $4, NULL); }
+    ;
+
+set_clause_list
+    : set_clause
+        { $$ = ast_list_single($1); }
+    | set_clause_list ',' set_clause
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+set_clause
+    : column_ref '=' scalar_expr
+        { $$ = ast_set_clause($1, $3); }
+    ;
+
+delete_stmt
+    : KW_DELETE KW_FROM table_name where_clause
+        { $$ = ast_delete($3, $4); }
+    | KW_DELETE KW_FROM table_name
+        { $$ = ast_delete($3, NULL); }
+    ;
+
+/* ========== DDL Statements ========== */
+
+create_table_stmt
+    : KW_CREATE KW_TABLE table_name '(' table_element_list ')'
+        { $$ = ast_create_table($3, $5, false, false); }
+    | KW_CREATE KW_TEMPORARY KW_TABLE table_name '(' table_element_list ')' on_commit_opt
+        { $$ = ast_create_table($4, $6, true, false); }
+    | KW_CREATE KW_LOCAL KW_TEMPORARY KW_TABLE table_name '(' table_element_list ')' on_commit_opt
+        { $$ = ast_create_table($5, $7, true, false); }
+    | KW_CREATE KW_GLOBAL KW_TEMPORARY KW_TABLE table_name '(' table_element_list ')' on_commit_opt
+        { $$ = ast_create_table($5, $7, true, true); }
+    ;
+
+on_commit_opt
+    : /* empty */
+    | KW_ON KW_COMMIT KW_PRESERVE KW_ROWS
+    | KW_ON KW_COMMIT KW_DELETE KW_ROWS
+    ;
+
+table_element_list
+    : table_element
+        { $$ = ast_list_single($1); }
+    | table_element_list ',' table_element
+        { ast_list_append($1, $3); $$ = $1; }
+    ;
+
+table_element
+    : column_def
+        { $$ = $1; }
+    | table_constraint
+        { $$ = $1; }
+    ;
+
+column_def
+    : identifier data_type constraint_list
+        { $$ = ast_column_def($1, $2, $3); free($1); }
+    | identifier data_type
+        { $$ = ast_column_def($1, $2, NULL); free($1); }
+    ;
+
+constraint_list
+    : column_constraint
+        { $$ = ast_list_single($1); }
+    | constraint_list column_constraint
+        { ast_list_append($1, $2); $$ = $1; }
+    ;
+
+column_constraint
+    : KW_NOT KW_NULL
+        { $$ = ast_not_null_constraint(); }
+    | KW_NULL
+        { $$ = ast_null_lit(); }
+    | KW_PRIMARY KW_KEY
+        { $$ = ast_primary_key(NULL, NULL); }
+    | KW_UNIQUE
+        { $$ = ast_unique_constraint(NULL, NULL); }
+    | KW_CHECK '(' scalar_expr ')'
+        { $$ = ast_check_constraint($3, NULL); }
+    | default_clause
+        { $$ = $1; }
+    | references_clause
+        { $$ = $1; }
+    | KW_CONSTRAINT identifier column_constraint
+        { $$ = ast_table_constraint($2, $3); free($2); }
+    ;
+
+default_clause
+    : KW_DEFAULT literal
+        { $$ = ast_default_clause($2); }
+    | KW_DEFAULT KW_NULL
+        { $$ = ast_default_clause(ast_null_lit()); }
+    | KW_DEFAULT KW_CURRENT_DATE
+        { $$ = ast_default_clause(ast_func_call("CURRENT_DATE", NULL)); }
+    | KW_DEFAULT KW_CURRENT_TIME
+        { $$ = ast_default_clause(ast_func_call("CURRENT_TIME", NULL)); }
+    | KW_DEFAULT KW_CURRENT_TIMESTAMP
+        { $$ = ast_default_clause(ast_func_call("CURRENT_TIMESTAMP", NULL)); }
+    | KW_DEFAULT KW_USER
+        { $$ = ast_default_clause(ast_func_call("USER", NULL)); }
+    | KW_DEFAULT KW_CURRENT_USER
+        { $$ = ast_default_clause(ast_func_call("CURRENT_USER", NULL)); }
+    ;
+
+references_clause
+    : KW_REFERENCES table_name
+        { $$ = ast_references($2, NULL, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION); }
+    | KW_REFERENCES table_name '(' identifier_list ')'
+        { $$ = ast_references($2, $4, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION); }
+    | KW_REFERENCES table_name '(' identifier_list ')' ref_actions
+        { $$ = ast_references($2, $4, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION); }
+    ;
+
+ref_actions
+    : ref_action_clause
+    | ref_actions ref_action_clause
+    ;
+
+ref_action_clause
+    : KW_ON KW_DELETE ref_action
+    | KW_ON KW_UPDATE ref_action
+    ;
+
+ref_action
+    : KW_CASCADE
+        { $$ = REF_CASCADE; }
+    | KW_RESTRICT
+        { $$ = REF_RESTRICT; }
+    | KW_SET KW_NULL
+        { $$ = REF_SET_NULL; }
+    | KW_SET KW_DEFAULT
+        { $$ = REF_SET_DEFAULT; }
+    | KW_NO KW_ACTION
+        { $$ = REF_NO_ACTION; }
+    ;
+
+table_constraint
+    : KW_PRIMARY KW_KEY '(' identifier_list ')'
+        { $$ = ast_primary_key($4, NULL); }
+    | KW_UNIQUE '(' identifier_list ')'
+        { $$ = ast_unique_constraint($3, NULL); }
+    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name
+        { $$ = ast_foreign_key($4, $7, NULL, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL); }
+    | KW_FOREIGN KW_KEY '(' identifier_list ')' KW_REFERENCES table_name '(' identifier_list ')'
+        { $$ = ast_foreign_key($4, $7, $9, MATCH_SIMPLE, REF_NO_ACTION, REF_NO_ACTION, NULL); }
+    | KW_CHECK '(' scalar_expr ')'
+        { $$ = ast_check_constraint($3, NULL); }
+    | KW_CONSTRAINT identifier table_constraint
+        { $$ = ast_table_constraint($2, $3); free($2); }
+    ;
+
+create_view_stmt
+    : KW_CREATE KW_VIEW table_name opt_column_list KW_AS query_expr
+        { $$ = ast_create_view($3, $4, $6, false, false); }
+    | KW_CREATE KW_VIEW table_name opt_column_list KW_AS query_expr KW_WITH KW_CHECK KW_OPTION
+        { $$ = ast_create_view($3, $4, $6, true, false); }
+    | KW_CREATE KW_VIEW table_name opt_column_list KW_AS query_expr KW_WITH KW_LOCAL KW_CHECK KW_OPTION
+        { $$ = ast_create_view($3, $4, $6, true, false); }
+    | KW_CREATE KW_VIEW table_name opt_column_list KW_AS query_expr KW_WITH KW_CASCADED KW_CHECK KW_OPTION
+        { $$ = ast_create_view($3, $4, $6, true, false); }
+    | KW_CREATE KW_RECURSIVE KW_VIEW table_name opt_column_list KW_AS query_expr
+        { $$ = ast_create_view($4, $5, $7, false, true); }
+    ;
+
+drop_stmt
+    : KW_DROP KW_TABLE table_name opt_cascade
+        { $$ = ast_drop_table($3, false, $4); }
+    | KW_DROP KW_TABLE KW_IF KW_EXISTS table_name opt_cascade
+        { $$ = ast_drop_table($5, true, $6); }
+    | KW_DROP KW_VIEW table_name opt_cascade
+        { $$ = ast_drop_view($3, false, $4); }
+    | KW_DROP KW_VIEW KW_IF KW_EXISTS table_name opt_cascade
+        { $$ = ast_drop_view($5, true, $6); }
+    | KW_DROP KW_INDEX identifier
+        { $$ = ast_drop_index($3, false); free($3); }
+    ;
+
+opt_cascade
+    : KW_CASCADE
+        { $$ = true; }
+    | KW_RESTRICT
+        { $$ = false; }
+    | /* empty */
+        { $$ = false; }
+    ;
+
+/* ========== Transaction Statements ========== */
+
+commit_stmt
+    : KW_COMMIT
+        { $$ = ast_commit(false); }
+    | KW_COMMIT KW_WORK
+        { $$ = ast_commit(false); }
+    | KW_COMMIT KW_AND KW_CHAIN
+        { $$ = ast_commit(true); }
+    | KW_COMMIT KW_WORK KW_AND KW_CHAIN
+        { $$ = ast_commit(true); }
+    | KW_COMMIT KW_AND KW_NO KW_CHAIN
+        { $$ = ast_commit(false); }
+    ;
+
+rollback_stmt
+    : KW_ROLLBACK
+        { $$ = ast_rollback(false, NULL); }
+    | KW_ROLLBACK KW_WORK
+        { $$ = ast_rollback(false, NULL); }
+    | KW_ROLLBACK KW_TO KW_SAVEPOINT identifier
+        { $$ = ast_rollback(false, $4); free($4); }
+    | KW_ROLLBACK KW_WORK KW_TO KW_SAVEPOINT identifier
+        { $$ = ast_rollback(false, $5); free($5); }
+    | KW_ROLLBACK KW_AND KW_CHAIN
+        { $$ = ast_rollback(true, NULL); }
+    ;
+
+savepoint_stmt
+    : KW_SAVEPOINT identifier
+        { $$ = ast_savepoint($2); free($2); }
+    | KW_RELEASE KW_SAVEPOINT identifier
+        { $$ = ast_release_savepoint($3); free($3); }
+    | KW_START KW_TRANSACTION
+        { $$ = ast_start_transaction(); }
+    ;
+
+%%
+
+void yyerror(const char *s) {
+    fprintf(stderr, "Error at line %d: %s\n", yylineno, s);
+}

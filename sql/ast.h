@@ -1,0 +1,554 @@
+/*
+ * ast.h - SQL:1999 Abstract Syntax Tree Definitions
+ *
+ * Simple tagged union AST for educational purposes.
+ * Line numbers are captured automatically via extern yylineno.
+ */
+
+#ifndef SQL99_AST_H
+#define SQL99_AST_H
+
+#include <stdlib.h>
+#include <stdbool.h>
+
+/* Line number from lexer */
+extern int yylineno;
+
+/* Forward declarations */
+typedef struct AstNode AstNode;
+typedef struct AstList AstList;
+
+/* ========== Operator Types ========== */
+
+typedef enum {
+    /* Binary arithmetic operators */
+    OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD,
+    /* String concatenation */
+    OP_CONCAT,
+    /* Comparison operators */
+    OP_EQ, OP_NE, OP_LT, OP_LE, OP_GT, OP_GE,
+    /* Logical operators */
+    OP_AND, OP_OR, OP_NOT,
+    /* Unary operators */
+    OP_UNARY_PLUS, OP_UNARY_MINUS
+} Operator;
+
+/* ========== Join Types ========== */
+
+typedef enum {
+    JOIN_INNER, JOIN_LEFT, JOIN_RIGHT, JOIN_FULL,
+    JOIN_CROSS, JOIN_NATURAL, JOIN_UNION
+} JoinType;
+
+/* ========== Set Operation Types ========== */
+
+typedef enum {
+    SETOP_UNION, SETOP_INTERSECT, SETOP_EXCEPT
+} SetOpType;
+
+/* ========== Data Type Kinds ========== */
+
+typedef enum {
+    /* Character types */
+    DT_CHAR, DT_VARCHAR, DT_CLOB,
+    DT_NCHAR, DT_NVARCHAR, DT_NCLOB,
+    /* Numeric types */
+    DT_SMALLINT, DT_INTEGER, DT_BIGINT,
+    DT_NUMERIC, DT_DECIMAL, DT_FLOAT, DT_REAL, DT_DOUBLE,
+    /* Boolean */
+    DT_BOOLEAN,
+    /* Datetime types */
+    DT_DATE, DT_TIME, DT_TIMESTAMP, DT_INTERVAL,
+    /* Binary types */
+    DT_BIT, DT_BIT_VARYING, DT_BLOB,
+    /* Collection types */
+    DT_ARRAY, DT_ROW,
+    /* Reference type */
+    DT_REF
+} DataTypeKind;
+
+/* ========== Aggregate Function Types ========== */
+
+typedef enum {
+    AGG_COUNT, AGG_COUNT_STAR, AGG_SUM, AGG_AVG,
+    AGG_MIN, AGG_MAX, AGG_EVERY, AGG_ANY, AGG_SOME
+} AggregateType;
+
+/* ========== Interval Field Types ========== */
+
+typedef enum {
+    INTV_YEAR, INTV_MONTH, INTV_DAY,
+    INTV_HOUR, INTV_MINUTE, INTV_SECOND
+} IntervalField;
+
+/* ========== Referential Actions ========== */
+
+typedef enum {
+    REF_CASCADE, REF_RESTRICT, REF_SET_NULL,
+    REF_SET_DEFAULT, REF_NO_ACTION
+} RefAction;
+
+/* ========== Match Types ========== */
+
+typedef enum {
+    MATCH_SIMPLE, MATCH_PARTIAL, MATCH_FULL
+} MatchType;
+
+/* ========== Trim Specification ========== */
+
+typedef enum {
+    TRIM_LEADING, TRIM_TRAILING, TRIM_BOTH
+} TrimSpec;
+
+/* ========== Quantifier Types ========== */
+
+typedef enum {
+    QUANT_ANY, QUANT_SOME, QUANT_ALL
+} QuantifierType;
+
+/* ========== Grouping Types ========== */
+
+typedef enum {
+    GRP_COLUMN, GRP_COLUMNS, GRP_ROLLUP, GRP_CUBE, GRP_GROUPING_SETS, GRP_EMPTY
+} GroupingType;
+
+/* ========== AST Node Kind ========== */
+
+typedef enum {
+    /* Literals */
+    AST_INT_LIT, AST_DECIMAL_LIT, AST_STRING_LIT, AST_BOOL_LIT,
+    AST_NULL_LIT, AST_DATE_LIT, AST_TIME_LIT, AST_TIMESTAMP_LIT,
+    AST_INTERVAL_LIT, AST_BIT_LIT, AST_HEX_LIT,
+
+    /* Names and references */
+    AST_IDENT, AST_QUALIFIED_NAME, AST_COLUMN_REF,
+    AST_STAR, AST_QUALIFIED_STAR,
+
+    /* Expressions */
+    AST_BINOP, AST_UNARYOP, AST_BETWEEN, AST_NOT_BETWEEN,
+    AST_IN_LIST, AST_IN_SUBQUERY, AST_NOT_IN_LIST, AST_NOT_IN_SUBQUERY,
+    AST_LIKE, AST_NOT_LIKE, AST_SIMILAR_TO, AST_NOT_SIMILAR_TO,
+    AST_IS_NULL, AST_IS_NOT_NULL,
+    AST_IS_TRUE, AST_IS_FALSE, AST_IS_UNKNOWN,
+    AST_IS_NOT_TRUE, AST_IS_NOT_FALSE, AST_IS_NOT_UNKNOWN,
+    AST_EXISTS, AST_UNIQUE_PRED, AST_OVERLAPS,
+    AST_QUANTIFIED_COMP,
+
+    /* CASE expressions */
+    AST_CASE_SIMPLE, AST_CASE_SEARCHED, AST_WHEN_CLAUSE,
+
+    /* Functions */
+    AST_FUNC_CALL, AST_AGGREGATE, AST_CAST,
+    AST_COALESCE, AST_NULLIF,
+    AST_EXTRACT, AST_SUBSTRING, AST_TRIM, AST_POSITION,
+    AST_UPPER, AST_LOWER, AST_CHAR_LENGTH, AST_OCTET_LENGTH,
+
+    /* Subquery */
+    AST_SUBQUERY, AST_SCALAR_SUBQUERY,
+
+    /* Query components */
+    AST_QUERY, AST_SELECT, AST_SELECT_ITEM,
+    AST_FROM, AST_TABLE_REF, AST_DERIVED_TABLE, AST_LATERAL,
+    AST_JOIN, AST_JOIN_USING, AST_JOIN_ON,
+    AST_WHERE, AST_GROUP_BY, AST_GROUPING_ELEM, AST_HAVING,
+    AST_ORDER_BY, AST_SORT_SPEC,
+    AST_WITH, AST_CTE,
+
+    /* Set operations */
+    AST_SET_OP,
+
+    /* Table value constructor */
+    AST_VALUES, AST_ROW,
+
+    /* DML */
+    AST_INSERT, AST_UPDATE, AST_DELETE,
+    AST_SET_CLAUSE, AST_DEFAULT_VALUES,
+
+    /* DDL - Tables */
+    AST_CREATE_TABLE, AST_DROP_TABLE, AST_ALTER_TABLE,
+    AST_COLUMN_DEF, AST_DATA_TYPE, AST_INTERVAL_QUAL,
+
+    /* Constraints */
+    AST_NOT_NULL_CONSTRAINT, AST_DEFAULT_CLAUSE,
+    AST_PRIMARY_KEY, AST_UNIQUE_CONSTRAINT, AST_FOREIGN_KEY,
+    AST_REFERENCES, AST_CHECK_CONSTRAINT,
+    AST_TABLE_CONSTRAINT, AST_CONSTRAINT_NAME,
+
+    /* DDL - Views */
+    AST_CREATE_VIEW, AST_DROP_VIEW,
+
+    /* DDL - Index */
+    AST_CREATE_INDEX, AST_DROP_INDEX,
+
+    /* Transaction statements */
+    AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
+    AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
+
+    /* Top-level */
+    AST_SCRIPT, AST_STMT_LIST, AST_EMPTY_STMT
+} AstKind;
+
+/* ========== AST List ========== */
+
+struct AstList {
+    AstNode **items;
+    int count;
+    int capacity;
+};
+
+/* ========== AST Node ========== */
+
+struct AstNode {
+    AstKind kind;
+    int lineno;
+    union {
+        /* Literals */
+        long long int_val;
+        double decimal_val;
+        char *str_val;
+        bool bool_val;
+
+        /* Identifier */
+        struct { char *name; } ident;
+
+        /* Qualified name (schema.table.column) */
+        struct { AstList *parts; } qualified_name;
+
+        /* Binary operation */
+        struct { Operator op; AstNode *left; AstNode *right; } binop;
+
+        /* Unary operation */
+        struct { Operator op; AstNode *operand; } unaryop;
+
+        /* BETWEEN expr AND expr */
+        struct { AstNode *expr; AstNode *low; AstNode *high; } between;
+
+        /* IN (list) */
+        struct { AstNode *expr; AstList *values; } in_list;
+
+        /* IN (subquery) */
+        struct { AstNode *expr; AstNode *subquery; } in_subquery;
+
+        /* LIKE / SIMILAR TO */
+        struct { AstNode *expr; AstNode *pattern; AstNode *escape; } like;
+
+        /* IS NULL / IS TRUE / etc */
+        struct { AstNode *expr; } is_pred;
+
+        /* EXISTS / UNIQUE */
+        struct { AstNode *subquery; } exists_pred;
+
+        /* OVERLAPS */
+        struct { AstNode *left; AstNode *right; } overlaps;
+
+        /* Quantified comparison (= ANY, > ALL, etc) */
+        struct { Operator op; QuantifierType quant; AstNode *left; AstNode *subquery; } quant_comp;
+
+        /* CASE simple: CASE expr WHEN ... */
+        struct { AstNode *operand; AstList *when_clauses; AstNode *else_result; } case_simple;
+
+        /* CASE searched: CASE WHEN cond ... */
+        struct { AstList *when_clauses; AstNode *else_result; } case_searched;
+
+        /* WHEN clause */
+        struct { AstNode *when_expr; AstNode *then_result; } when_clause;
+
+        /* Function call */
+        struct { char *name; AstList *args; } func_call;
+
+        /* Aggregate function */
+        struct { AggregateType agg_type; bool is_distinct; AstNode *expr; } aggregate;
+
+        /* CAST */
+        struct { AstNode *expr; AstNode *data_type; } cast;
+
+        /* COALESCE / NULLIF */
+        struct { AstList *args; } coalesce;
+        struct { AstNode *expr1; AstNode *expr2; } nullif;
+
+        /* EXTRACT */
+        struct { IntervalField field; AstNode *source; } extract;
+
+        /* SUBSTRING */
+        struct { AstNode *str; AstNode *start; AstNode *length; } substring;
+
+        /* TRIM */
+        struct { TrimSpec spec; AstNode *trim_char; AstNode *source; } trim;
+
+        /* POSITION */
+        struct { AstNode *search; AstNode *source; } position;
+
+        /* Subquery */
+        struct { AstNode *query; } subquery;
+
+        /* Query expression */
+        struct { AstNode *with_clause; AstNode *body; AstNode *order_by; } query;
+
+        /* SELECT clause */
+        struct { bool is_distinct; bool is_all; AstList *items; AstNode *from; AstNode *where; AstNode *group_by; AstNode *having; } select_stmt;
+
+        /* Select item: expr [AS alias] */
+        struct { AstNode *expr; char *alias; } select_item;
+
+        /* FROM clause */
+        struct { AstList *tables; } from_clause;
+
+        /* Table reference: name [AS alias] */
+        struct { AstNode *table; char *alias; AstList *column_aliases; } table_ref;
+
+        /* Derived table: (subquery) AS alias */
+        struct { AstNode *subquery; char *alias; AstList *column_aliases; } derived_table;
+
+        /* LATERAL */
+        struct { AstNode *subquery; } lateral;
+
+        /* JOIN */
+        struct { JoinType join_type; AstNode *left; AstNode *right; AstNode *condition; } join;
+
+        /* JOIN USING */
+        struct { AstList *columns; } join_using;
+
+        /* WHERE clause */
+        struct { AstNode *condition; } where_clause;
+
+        /* GROUP BY clause */
+        struct { AstList *items; } group_by;
+
+        /* Grouping element */
+        struct { GroupingType type; AstList *columns; } grouping_elem;
+
+        /* HAVING clause */
+        struct { AstNode *condition; } having_clause;
+
+        /* ORDER BY clause */
+        struct { AstList *specs; } order_by;
+
+        /* Sort specification */
+        struct { AstNode *expr; bool is_desc; bool nulls_first; bool nulls_last; } sort_spec;
+
+        /* WITH clause */
+        struct { bool is_recursive; AstList *ctes; } with_clause;
+
+        /* Common table expression */
+        struct { char *name; AstList *column_names; AstNode *query; } cte;
+
+        /* Set operation (UNION, INTERSECT, EXCEPT) */
+        struct { SetOpType op_type; bool is_all; AstNode *left; AstNode *right; } set_op;
+
+        /* VALUES clause */
+        struct { AstList *rows; } values;
+
+        /* Row constructor */
+        struct { AstList *exprs; } row;
+
+        /* INSERT statement */
+        struct { AstNode *table; AstList *columns; AstNode *source; } insert_stmt;
+
+        /* UPDATE statement */
+        struct { AstNode *table; AstList *set_clauses; AstNode *where; } update_stmt;
+
+        /* SET clause */
+        struct { AstNode *column; AstNode *value; } set_clause;
+
+        /* DELETE statement */
+        struct { AstNode *table; AstNode *where; } delete_stmt;
+
+        /* CREATE TABLE */
+        struct { AstNode *name; AstList *elements; bool is_temp; bool is_global; } create_table;
+
+        /* Column definition */
+        struct { char *name; AstNode *data_type; AstList *constraints; } column_def;
+
+        /* Data type */
+        struct { DataTypeKind type_kind; int precision; int scale; bool with_tz; AstNode *interval_qual; AstNode *element_type; int array_size; } data_type;
+
+        /* Interval qualifier */
+        struct { IntervalField start_field; IntervalField end_field; int precision; int frac_precision; } interval_qual;
+
+        /* Default clause */
+        struct { AstNode *value; } default_clause;
+
+        /* Primary key / Unique constraint */
+        struct { AstList *columns; char *constraint_name; } pk_constraint;
+
+        /* Foreign key / References */
+        struct { AstList *columns; AstNode *ref_table; AstList *ref_columns; MatchType match_type; RefAction on_delete; RefAction on_update; char *constraint_name; } fk_constraint;
+
+        /* Check constraint */
+        struct { AstNode *condition; char *constraint_name; } check_constraint;
+
+        /* Table constraint */
+        struct { char *constraint_name; AstNode *constraint; } table_constraint;
+
+        /* CREATE VIEW */
+        struct { AstNode *name; AstList *columns; AstNode *query; bool with_check; bool is_recursive; } create_view;
+
+        /* DROP TABLE / DROP VIEW */
+        struct { AstNode *name; bool if_exists; bool cascade; } drop_stmt;
+
+        /* CREATE INDEX */
+        struct { char *name; AstNode *table; AstList *columns; bool is_unique; } create_index;
+
+        /* Transaction statements */
+        struct { char *savepoint_name; } savepoint;
+        struct { bool and_chain; } commit;
+        struct { bool and_chain; char *savepoint_name; } rollback;
+
+        /* Statement list */
+        struct { AstList *stmts; } stmt_list;
+
+    } data;
+};
+
+/* ========== List Functions ========== */
+
+AstList *ast_list_new(void);
+void ast_list_append(AstList *list, AstNode *node);
+void ast_list_append_list(AstList *list, AstList *other);
+AstList *ast_list_single(AstNode *node);
+
+/* ========== Literal Constructors ========== */
+
+AstNode *ast_int_lit(long long value);
+AstNode *ast_decimal_lit(double value);
+AstNode *ast_string_lit(const char *value);
+AstNode *ast_bool_lit(bool value);
+AstNode *ast_null_lit(void);
+AstNode *ast_date_lit(const char *value);
+AstNode *ast_time_lit(const char *value);
+AstNode *ast_timestamp_lit(const char *value);
+AstNode *ast_interval_lit(const char *value);
+AstNode *ast_bit_lit(const char *value);
+AstNode *ast_hex_lit(const char *value);
+
+/* ========== Name Constructors ========== */
+
+AstNode *ast_ident(const char *name);
+AstNode *ast_qualified_name(AstList *parts);
+AstNode *ast_column_ref(AstList *parts);
+AstNode *ast_star(void);
+AstNode *ast_qualified_star(AstList *qualifier);
+
+/* ========== Expression Constructors ========== */
+
+AstNode *ast_binop(Operator op, AstNode *left, AstNode *right);
+AstNode *ast_unaryop(Operator op, AstNode *operand);
+AstNode *ast_between(AstNode *expr, AstNode *low, AstNode *high, bool negated);
+AstNode *ast_in_list(AstNode *expr, AstList *values, bool negated);
+AstNode *ast_in_subquery(AstNode *expr, AstNode *subquery, bool negated);
+AstNode *ast_like(AstNode *expr, AstNode *pattern, AstNode *escape, bool negated);
+AstNode *ast_similar_to(AstNode *expr, AstNode *pattern, AstNode *escape, bool negated);
+AstNode *ast_is_null(AstNode *expr, bool negated);
+AstNode *ast_is_bool(AstNode *expr, AstKind kind);
+AstNode *ast_exists(AstNode *subquery);
+AstNode *ast_unique_pred(AstNode *subquery);
+AstNode *ast_overlaps(AstNode *left, AstNode *right);
+AstNode *ast_quantified_comp(Operator op, QuantifierType quant, AstNode *left, AstNode *subquery);
+
+/* ========== CASE Constructors ========== */
+
+AstNode *ast_case_simple(AstNode *operand, AstList *when_clauses, AstNode *else_result);
+AstNode *ast_case_searched(AstList *when_clauses, AstNode *else_result);
+AstNode *ast_when_clause(AstNode *when_expr, AstNode *then_result);
+
+/* ========== Function Constructors ========== */
+
+AstNode *ast_func_call(const char *name, AstList *args);
+AstNode *ast_aggregate(AggregateType agg_type, bool is_distinct, AstNode *expr);
+AstNode *ast_cast(AstNode *expr, AstNode *data_type);
+AstNode *ast_coalesce(AstList *args);
+AstNode *ast_nullif(AstNode *expr1, AstNode *expr2);
+AstNode *ast_extract(IntervalField field, AstNode *source);
+AstNode *ast_substring(AstNode *str, AstNode *start, AstNode *length);
+AstNode *ast_trim(TrimSpec spec, AstNode *trim_char, AstNode *source);
+AstNode *ast_position(AstNode *search, AstNode *source);
+AstNode *ast_upper(AstNode *expr);
+AstNode *ast_lower(AstNode *expr);
+AstNode *ast_char_length(AstNode *expr);
+AstNode *ast_octet_length(AstNode *expr);
+
+/* ========== Subquery Constructors ========== */
+
+AstNode *ast_subquery(AstNode *query);
+AstNode *ast_scalar_subquery(AstNode *query);
+
+/* ========== Query Constructors ========== */
+
+AstNode *ast_query(AstNode *with_clause, AstNode *body, AstNode *order_by);
+AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having);
+AstNode *ast_select_item(AstNode *expr, const char *alias);
+AstNode *ast_from(AstList *tables);
+AstNode *ast_table_ref(AstNode *table, const char *alias, AstList *column_aliases);
+AstNode *ast_derived_table(AstNode *subquery, const char *alias, AstList *column_aliases);
+AstNode *ast_lateral(AstNode *subquery);
+AstNode *ast_join(JoinType join_type, AstNode *left, AstNode *right, AstNode *condition);
+AstNode *ast_join_using(AstList *columns);
+AstNode *ast_join_on(AstNode *condition);
+AstNode *ast_where(AstNode *condition);
+AstNode *ast_group_by(AstList *items);
+AstNode *ast_grouping_elem(GroupingType type, AstList *columns);
+AstNode *ast_having(AstNode *condition);
+AstNode *ast_order_by(AstList *specs);
+AstNode *ast_sort_spec(AstNode *expr, bool is_desc, bool nulls_first, bool nulls_last);
+AstNode *ast_with(bool is_recursive, AstList *ctes);
+AstNode *ast_cte(const char *name, AstList *column_names, AstNode *query);
+AstNode *ast_set_op(SetOpType op_type, bool is_all, AstNode *left, AstNode *right);
+AstNode *ast_values(AstList *rows);
+AstNode *ast_row(AstList *exprs);
+
+/* ========== DML Constructors ========== */
+
+AstNode *ast_insert(AstNode *table, AstList *columns, AstNode *source);
+AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where);
+AstNode *ast_set_clause(AstNode *column, AstNode *value);
+AstNode *ast_delete(AstNode *table, AstNode *where);
+AstNode *ast_default_values(void);
+
+/* ========== DDL Constructors ========== */
+
+AstNode *ast_create_table(AstNode *name, AstList *elements, bool is_temp, bool is_global);
+AstNode *ast_column_def(const char *name, AstNode *data_type, AstList *constraints);
+AstNode *ast_data_type(DataTypeKind type_kind, int precision, int scale, bool with_tz, AstNode *interval_qual);
+AstNode *ast_data_type_array(AstNode *element_type, int array_size);
+AstNode *ast_interval_qual(IntervalField start_field, IntervalField end_field, int precision, int frac_precision);
+AstNode *ast_not_null_constraint(void);
+AstNode *ast_default_clause(AstNode *value);
+AstNode *ast_primary_key(AstList *columns, const char *constraint_name);
+AstNode *ast_unique_constraint(AstList *columns, const char *constraint_name);
+AstNode *ast_foreign_key(AstList *columns, AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update, const char *constraint_name);
+AstNode *ast_references(AstNode *ref_table, AstList *ref_columns, MatchType match_type, RefAction on_delete, RefAction on_update);
+AstNode *ast_check_constraint(AstNode *condition, const char *constraint_name);
+AstNode *ast_table_constraint(const char *name, AstNode *constraint);
+
+AstNode *ast_create_view(AstNode *name, AstList *columns, AstNode *query, bool with_check, bool is_recursive);
+AstNode *ast_drop_table(AstNode *name, bool if_exists, bool cascade);
+AstNode *ast_drop_view(AstNode *name, bool if_exists, bool cascade);
+AstNode *ast_create_index(const char *name, AstNode *table, AstList *columns, bool is_unique);
+AstNode *ast_drop_index(const char *name, bool if_exists);
+
+/* ========== Transaction Constructors ========== */
+
+AstNode *ast_commit(bool and_chain);
+AstNode *ast_rollback(bool and_chain, const char *savepoint_name);
+AstNode *ast_savepoint(const char *name);
+AstNode *ast_release_savepoint(const char *name);
+AstNode *ast_start_transaction(void);
+
+/* ========== Top-level Constructors ========== */
+
+AstNode *ast_script(AstList *stmts);
+AstNode *ast_stmt_list(AstList *stmts);
+AstNode *ast_empty_stmt(void);
+
+/* ========== Debug ========== */
+
+void ast_print(AstNode *node, int indent);
+const char *ast_kind_name(AstKind kind);
+const char *op_name(Operator op);
+const char *join_type_name(JoinType jt);
+const char *setop_name(SetOpType st);
+const char *datatype_name(DataTypeKind dt);
+const char *aggregate_name(AggregateType at);
+const char *interval_field_name(IntervalField f);
+
+#endif /* SQL99_AST_H */
