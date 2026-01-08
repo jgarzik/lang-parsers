@@ -112,6 +112,22 @@ typedef enum {
     GRP_COLUMN, GRP_COLUMNS, GRP_ROLLUP, GRP_CUBE, GRP_GROUPING_SETS, GRP_EMPTY
 } GroupingType;
 
+/* ========== Transaction Isolation Levels ========== */
+
+typedef enum {
+    ISO_READ_UNCOMMITTED,
+    ISO_READ_COMMITTED,
+    ISO_REPEATABLE_READ,
+    ISO_SERIALIZABLE
+} IsolationLevel;
+
+/* ========== Transaction Access Mode ========== */
+
+typedef enum {
+    TX_READ_WRITE,
+    TX_READ_ONLY
+} TxAccessMode;
+
 /* ========== AST Node Kind ========== */
 
 typedef enum {
@@ -133,6 +149,10 @@ typedef enum {
     AST_IS_NOT_TRUE, AST_IS_NOT_FALSE, AST_IS_NOT_UNKNOWN,
     AST_EXISTS, AST_UNIQUE_PRED, AST_OVERLAPS,
     AST_QUANTIFIED_COMP,
+    AST_IS_DISTINCT_FROM, AST_IS_NOT_DISTINCT_FROM,
+    AST_IS_OF, AST_IS_NOT_OF,
+    AST_TREAT,
+    AST_MATCH_PRED,
 
     /* CASE expressions */
     AST_CASE_SIMPLE, AST_CASE_SEARCHED, AST_WHEN_CLAUSE,
@@ -142,6 +162,7 @@ typedef enum {
     AST_COALESCE, AST_NULLIF,
     AST_EXTRACT, AST_SUBSTRING, AST_TRIM, AST_POSITION,
     AST_UPPER, AST_LOWER, AST_CHAR_LENGTH, AST_OCTET_LENGTH,
+    AST_BIT_LENGTH, AST_CARDINALITY, AST_MOD_FUNC, AST_OVERLAY,
 
     /* Subquery */
     AST_SUBQUERY, AST_SCALAR_SUBQUERY,
@@ -186,6 +207,13 @@ typedef enum {
     /* DDL - Domain */
     AST_CREATE_DOMAIN, AST_ALTER_DOMAIN, AST_DROP_DOMAIN,
 
+    /* DDL - User-defined types */
+    AST_CREATE_TYPE, AST_ATTRIBUTE_DEF, AST_ALTER_TYPE, AST_DROP_TYPE,
+    AST_CREATE_CAST,
+
+    /* DDL - Assertions */
+    AST_CREATE_ASSERTION, AST_DROP_ASSERTION,
+
     /* ALTER TABLE actions */
     AST_ALTER_ACTION,
 
@@ -213,7 +241,10 @@ typedef enum {
 
     /* Transaction statements */
     AST_COMMIT, AST_ROLLBACK, AST_SAVEPOINT,
-    AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION,
+    AST_RELEASE_SAVEPOINT, AST_START_TRANSACTION, AST_SET_TRANSACTION,
+
+    /* Connection statements */
+    AST_CONNECT, AST_DISCONNECT, AST_SET_CONNECTION,
 
     /* Session statements */
     AST_SET_SCHEMA, AST_SET_CATALOG, AST_SET_ROLE,
@@ -222,6 +253,9 @@ typedef enum {
 
     /* PSM additions */
     AST_FOR_STMT, AST_CASE_STMT,
+
+    /* Diagnostics */
+    AST_GET_DIAGNOSTICS, AST_DIAGNOSTICS_ITEM,
 
     /* Top-level */
     AST_SCRIPT, AST_STMT_LIST, AST_EMPTY_STMT
@@ -259,8 +293,8 @@ struct AstNode {
         /* Unary operation */
         struct { Operator op; AstNode *operand; } unaryop;
 
-        /* BETWEEN expr AND expr */
-        struct { AstNode *expr; AstNode *low; AstNode *high; } between;
+        /* BETWEEN expr AND expr (with optional SYMMETRIC/ASYMMETRIC modifier) */
+        struct { AstNode *expr; AstNode *low; AstNode *high; bool symmetric; } between;
 
         /* IN (list) */
         struct { AstNode *expr; AstList *values; } in_list;
@@ -282,6 +316,12 @@ struct AstNode {
 
         /* Quantified comparison (= ANY, > ALL, etc) */
         struct { Operator op; QuantifierType quant; AstNode *left; AstNode *subquery; } quant_comp;
+
+        /* IS [NOT] OF (type_list) - type predicate */
+        struct { AstNode *expr; AstList *type_list; } is_of;
+
+        /* TREAT(expr AS type) - subtype treatment */
+        struct { AstNode *expr; AstNode *target_type; } treat;
 
         /* CASE simple: CASE expr WHEN ... */
         struct { AstNode *operand; AstList *when_clauses; AstNode *else_result; } case_simple;
@@ -317,14 +357,20 @@ struct AstNode {
         /* POSITION */
         struct { AstNode *search; AstNode *source; } position;
 
+        /* OVERLAY: OVERLAY(str PLACING replacement FROM start [FOR length]) */
+        struct { AstNode *str; AstNode *placement; AstNode *start; AstNode *length; } overlay;
+
+        /* MOD function: MOD(dividend, divisor) */
+        struct { AstNode *dividend; AstNode *divisor; } mod_func;
+
         /* Subquery */
         struct { AstNode *query; } subquery;
 
         /* Query expression */
         struct { AstNode *with_clause; AstNode *body; AstNode *order_by; } query;
 
-        /* SELECT clause */
-        struct { bool is_distinct; bool is_all; AstList *items; AstNode *from; AstNode *where; AstNode *group_by; AstNode *having; } select_stmt;
+        /* SELECT clause (into_targets for SELECT INTO) */
+        struct { bool is_distinct; bool is_all; AstList *items; AstList *into_targets; AstNode *from; AstNode *where; AstNode *group_by; AstNode *having; } select_stmt;
 
         /* Select item: expr [AS alias] */
         struct { AstNode *expr; char *alias; } select_item;
@@ -383,14 +429,14 @@ struct AstNode {
         /* INSERT statement */
         struct { AstNode *table; AstList *columns; AstNode *source; } insert_stmt;
 
-        /* UPDATE statement */
-        struct { AstNode *table; AstList *set_clauses; AstNode *where; } update_stmt;
+        /* UPDATE statement (cursor_name for positioned UPDATE: WHERE CURRENT OF) */
+        struct { AstNode *table; AstList *set_clauses; AstNode *where; char *cursor_name; } update_stmt;
 
         /* SET clause */
         struct { AstNode *column; AstNode *value; } set_clause;
 
-        /* DELETE statement */
-        struct { AstNode *table; AstNode *where; } delete_stmt;
+        /* DELETE statement (cursor_name for positioned DELETE: WHERE CURRENT OF) */
+        struct { AstNode *table; AstNode *where; char *cursor_name; } delete_stmt;
 
         /* CREATE TABLE */
         struct { AstNode *name; AstList *elements; bool is_temp; bool is_global; } create_table;
@@ -445,6 +491,74 @@ struct AstNode {
 
         /* DROP DOMAIN */
         struct { char *name; bool cascade; } drop_domain;
+
+        /* CREATE TYPE (structured types) */
+        struct {
+            AstNode *name;          /* type name (qualified) */
+            AstNode *under_type;    /* supertype (NULL if none) */
+            AstList *attributes;    /* list of AST_ATTRIBUTE_DEF */
+            bool is_instantiable;   /* INSTANTIABLE (true by default) */
+            bool is_final;          /* FINAL (true by default) */
+        } create_type;
+
+        /* Attribute definition for CREATE TYPE */
+        struct {
+            char *name;             /* attribute name */
+            AstNode *data_type;     /* attribute type */
+        } attribute_def;
+
+        /* ALTER TYPE: ADD ATTRIBUTE or DROP ATTRIBUTE */
+        struct {
+            AstNode *type_name;     /* type being altered */
+            const char *action;     /* "ADD ATTRIBUTE" or "DROP ATTRIBUTE" */
+            char *attr_name;        /* attribute name (for DROP) */
+            AstNode *attr_def;      /* attribute definition (for ADD) */
+            bool cascade;           /* CASCADE or RESTRICT */
+        } alter_type;
+
+        /* DROP TYPE */
+        struct { AstNode *name; bool cascade; } drop_type;
+
+        /* CREATE CAST */
+        struct {
+            AstNode *source_type;   /* source data type */
+            AstNode *target_type;   /* target data type */
+            AstNode *function_name; /* NULL for WITHOUT FUNCTION */
+            bool as_assignment;     /* AS ASSIGNMENT specified */
+        } create_cast;
+
+        /* CREATE ASSERTION */
+        struct {
+            AstNode *name;          /* assertion name (qualified_name) */
+            AstNode *check_expr;    /* CHECK search condition */
+        } create_assertion;
+
+        /* DROP ASSERTION */
+        struct {
+            AstNode *name;          /* assertion name */
+            bool cascade;           /* CASCADE or RESTRICT */
+        } drop_assertion;
+
+        /* MATCH predicate */
+        struct {
+            AstNode *row_expr;      /* row expression */
+            AstNode *subquery;      /* subquery to match against */
+            bool is_unique;         /* UNIQUE specified */
+            MatchType match_type;   /* SIMPLE, PARTIAL, or FULL */
+        } match_pred;
+
+        /* GET DIAGNOSTICS */
+        struct {
+            bool is_exception;          /* GET DIAGNOSTICS EXCEPTION */
+            AstNode *exception_number;  /* exception number (for EXCEPTION) */
+            AstList *items;             /* list of diagnostics items */
+        } get_diagnostics;
+
+        /* Diagnostics item (target = item_name) */
+        struct {
+            char *target_var;       /* target variable */
+            char *item_name;        /* diagnostic item name (ROW_COUNT, etc.) */
+        } diagnostics_item;
 
         /* CREATE INDEX */
         struct { char *name; AstNode *table; AstList *columns; bool is_unique; } create_index;
@@ -636,6 +750,38 @@ struct AstNode {
         struct { char *value; } set_session_auth;
         struct { AstList *constraint_names; bool is_all; bool is_deferred; } set_constraints;
 
+        /* SET TRANSACTION: isolation level, access mode, optional LOCAL */
+        struct {
+            bool is_local;
+            bool has_isolation_level;
+            IsolationLevel isolation_level;
+            bool has_access_mode;
+            TxAccessMode access_mode;
+            AstNode *diagnostics_size;  /* NULL if not specified */
+        } set_transaction;
+
+        /* CONNECT TO: server [AS connection_name] [USER username] */
+        struct {
+            char *server;           /* server name or DEFAULT if is_default */
+            char *connection_name;  /* optional connection name */
+            char *username;         /* optional user name */
+            bool is_default;        /* true if CONNECT TO DEFAULT */
+        } connect_stmt;
+
+        /* DISCONNECT: connection_name | ALL | CURRENT | DEFAULT */
+        struct {
+            char *connection_name;  /* connection name, or NULL if ALL/CURRENT/DEFAULT */
+            bool is_all;
+            bool is_current;
+            bool is_default;
+        } disconnect_stmt;
+
+        /* SET CONNECTION: connection_name | DEFAULT */
+        struct {
+            char *connection_name;  /* connection name, or NULL if DEFAULT */
+            bool is_default;
+        } set_connection;
+
         /* FOR statement */
         struct {
             char *label;
@@ -694,7 +840,7 @@ AstNode *ast_qualified_star(AstList *qualifier);
 
 AstNode *ast_binop(Operator op, AstNode *left, AstNode *right);
 AstNode *ast_unaryop(Operator op, AstNode *operand);
-AstNode *ast_between(AstNode *expr, AstNode *low, AstNode *high, bool negated);
+AstNode *ast_between(AstNode *expr, AstNode *low, AstNode *high, bool negated, bool symmetric);
 AstNode *ast_in_list(AstNode *expr, AstList *values, bool negated);
 AstNode *ast_in_subquery(AstNode *expr, AstNode *subquery, bool negated);
 AstNode *ast_like(AstNode *expr, AstNode *pattern, AstNode *escape, bool negated);
@@ -705,6 +851,10 @@ AstNode *ast_exists(AstNode *subquery);
 AstNode *ast_unique_pred(AstNode *subquery);
 AstNode *ast_overlaps(AstNode *left, AstNode *right);
 AstNode *ast_quantified_comp(Operator op, QuantifierType quant, AstNode *left, AstNode *subquery);
+AstNode *ast_is_distinct_from(AstNode *left, AstNode *right);
+AstNode *ast_is_not_distinct_from(AstNode *left, AstNode *right);
+AstNode *ast_is_of(AstNode *expr, AstList *type_list, bool negated);
+AstNode *ast_treat(AstNode *expr, AstNode *target_type);
 
 /* ========== CASE Constructors ========== */
 
@@ -727,6 +877,10 @@ AstNode *ast_upper(AstNode *expr);
 AstNode *ast_lower(AstNode *expr);
 AstNode *ast_char_length(AstNode *expr);
 AstNode *ast_octet_length(AstNode *expr);
+AstNode *ast_bit_length(AstNode *expr);
+AstNode *ast_cardinality(AstNode *expr);
+AstNode *ast_mod_func(AstNode *dividend, AstNode *divisor);
+AstNode *ast_overlay(AstNode *str, AstNode *placement, AstNode *start, AstNode *length);
 
 /* ========== Subquery Constructors ========== */
 
@@ -736,7 +890,7 @@ AstNode *ast_scalar_subquery(AstNode *query);
 /* ========== Query Constructors ========== */
 
 AstNode *ast_query(AstNode *with_clause, AstNode *body, AstNode *order_by);
-AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having);
+AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstList *into_targets, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having);
 AstNode *ast_select_item(AstNode *expr, const char *alias);
 AstNode *ast_from(AstList *tables);
 AstNode *ast_table_ref(AstNode *table, const char *alias, AstList *column_aliases);
@@ -760,9 +914,9 @@ AstNode *ast_row(AstList *exprs);
 /* ========== DML Constructors ========== */
 
 AstNode *ast_insert(AstNode *table, AstList *columns, AstNode *source);
-AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where);
+AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where, const char *cursor_name);
 AstNode *ast_set_clause(AstNode *column, AstNode *value);
-AstNode *ast_delete(AstNode *table, AstNode *where);
+AstNode *ast_delete(AstNode *table, AstNode *where, const char *cursor_name);
 AstNode *ast_default_values(void);
 
 /* ========== DDL Constructors ========== */
@@ -799,6 +953,26 @@ AstNode *ast_drop_schema(const char *name, bool cascade);
 AstNode *ast_create_domain(const char *name, AstNode *data_type, AstNode *default_val, AstNode *check);
 AstNode *ast_alter_domain(const char *name, const char *action_type, AstNode *value);
 AstNode *ast_drop_domain(const char *name, bool cascade);
+
+/* User-defined types */
+AstNode *ast_create_type(AstNode *name, AstNode *under_type, AstList *attributes,
+                         bool is_instantiable, bool is_final);
+AstNode *ast_attribute_def(const char *name, AstNode *data_type);
+AstNode *ast_alter_type_add(AstNode *type_name, AstNode *attr_def);
+AstNode *ast_alter_type_drop(AstNode *type_name, const char *attr_name, bool cascade);
+AstNode *ast_drop_type(AstNode *name, bool cascade);
+AstNode *ast_create_cast(AstNode *source_type, AstNode *target_type, AstNode *function_name, bool as_assignment);
+
+/* Assertions */
+AstNode *ast_create_assertion(AstNode *name, AstNode *check_expr);
+AstNode *ast_drop_assertion(AstNode *name, bool cascade);
+
+/* MATCH predicate */
+AstNode *ast_match_pred(AstNode *row_expr, AstNode *subquery, bool is_unique, MatchType match_type);
+
+/* GET DIAGNOSTICS */
+AstNode *ast_get_diagnostics(bool is_exception, AstNode *exception_number, AstList *items);
+AstNode *ast_diagnostics_item(const char *target_var, const char *item_name);
 
 /* Cursor */
 AstNode *ast_declare_cursor(const char *name, AstNode *query, bool is_scroll, bool is_insensitive, bool with_hold);
@@ -866,6 +1040,14 @@ AstNode *ast_set_names(const char *value);
 AstNode *ast_set_path(const char *value);
 AstNode *ast_set_session_authorization(const char *value);
 AstNode *ast_set_constraints(AstList *constraint_names, bool is_all, bool is_deferred);
+AstNode *ast_set_transaction(bool is_local, bool has_isolation, IsolationLevel iso,
+                              bool has_access, TxAccessMode access, AstNode *diag_size);
+
+/* ========== Connection Statement Constructors ========== */
+
+AstNode *ast_connect(const char *server, const char *connection_name, const char *username, bool is_default);
+AstNode *ast_disconnect(const char *connection_name, bool is_all, bool is_current, bool is_default);
+AstNode *ast_set_connection(const char *connection_name, bool is_default);
 
 /* ========== PSM Statement Constructors ========== */
 

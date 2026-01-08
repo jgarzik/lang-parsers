@@ -169,11 +169,12 @@ AstNode *ast_unaryop(Operator op, AstNode *operand) {
     return n;
 }
 
-AstNode *ast_between(AstNode *expr, AstNode *low, AstNode *high, bool negated) {
+AstNode *ast_between(AstNode *expr, AstNode *low, AstNode *high, bool negated, bool symmetric) {
     AstNode *n = alloc_node(negated ? AST_NOT_BETWEEN : AST_BETWEEN);
     n->data.between.expr = expr;
     n->data.between.low = low;
     n->data.between.high = high;
+    n->data.between.symmetric = symmetric;
     return n;
 }
 
@@ -244,6 +245,34 @@ AstNode *ast_quantified_comp(Operator op, QuantifierType quant, AstNode *left, A
     n->data.quant_comp.quant = quant;
     n->data.quant_comp.left = left;
     n->data.quant_comp.subquery = subquery;
+    return n;
+}
+
+AstNode *ast_is_distinct_from(AstNode *left, AstNode *right) {
+    AstNode *n = alloc_node(AST_IS_DISTINCT_FROM);
+    n->data.overlaps.left = left;
+    n->data.overlaps.right = right;
+    return n;
+}
+
+AstNode *ast_is_not_distinct_from(AstNode *left, AstNode *right) {
+    AstNode *n = alloc_node(AST_IS_NOT_DISTINCT_FROM);
+    n->data.overlaps.left = left;
+    n->data.overlaps.right = right;
+    return n;
+}
+
+AstNode *ast_is_of(AstNode *expr, AstList *type_list, bool negated) {
+    AstNode *n = alloc_node(negated ? AST_IS_NOT_OF : AST_IS_OF);
+    n->data.is_of.expr = expr;
+    n->data.is_of.type_list = type_list ? type_list : ast_list_new();
+    return n;
+}
+
+AstNode *ast_treat(AstNode *expr, AstNode *target_type) {
+    AstNode *n = alloc_node(AST_TREAT);
+    n->data.treat.expr = expr;
+    n->data.treat.target_type = target_type;
     return n;
 }
 
@@ -362,6 +391,34 @@ AstNode *ast_octet_length(AstNode *expr) {
     return n;
 }
 
+AstNode *ast_bit_length(AstNode *expr) {
+    AstNode *n = alloc_node(AST_BIT_LENGTH);
+    n->data.is_pred.expr = expr;
+    return n;
+}
+
+AstNode *ast_cardinality(AstNode *expr) {
+    AstNode *n = alloc_node(AST_CARDINALITY);
+    n->data.is_pred.expr = expr;
+    return n;
+}
+
+AstNode *ast_mod_func(AstNode *dividend, AstNode *divisor) {
+    AstNode *n = alloc_node(AST_MOD_FUNC);
+    n->data.mod_func.dividend = dividend;
+    n->data.mod_func.divisor = divisor;
+    return n;
+}
+
+AstNode *ast_overlay(AstNode *str, AstNode *placement, AstNode *start, AstNode *length) {
+    AstNode *n = alloc_node(AST_OVERLAY);
+    n->data.overlay.str = str;
+    n->data.overlay.placement = placement;
+    n->data.overlay.start = start;
+    n->data.overlay.length = length;
+    return n;
+}
+
 /* ========== Subquery Constructors ========== */
 
 AstNode *ast_subquery(AstNode *query) {
@@ -386,11 +443,12 @@ AstNode *ast_query(AstNode *with_clause, AstNode *body, AstNode *order_by) {
     return n;
 }
 
-AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having) {
+AstNode *ast_select(bool is_distinct, bool is_all, AstList *items, AstList *into_targets, AstNode *from, AstNode *where, AstNode *group_by, AstNode *having) {
     AstNode *n = alloc_node(AST_SELECT);
     n->data.select_stmt.is_distinct = is_distinct;
     n->data.select_stmt.is_all = is_all;
     n->data.select_stmt.items = items ? items : ast_list_new();
+    n->data.select_stmt.into_targets = into_targets;
     n->data.select_stmt.from = from;
     n->data.select_stmt.where = where;
     n->data.select_stmt.group_by = group_by;
@@ -540,11 +598,12 @@ AstNode *ast_insert(AstNode *table, AstList *columns, AstNode *source) {
     return n;
 }
 
-AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where) {
+AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where, const char *cursor_name) {
     AstNode *n = alloc_node(AST_UPDATE);
     n->data.update_stmt.table = table;
     n->data.update_stmt.set_clauses = set_clauses ? set_clauses : ast_list_new();
     n->data.update_stmt.where = where;
+    n->data.update_stmt.cursor_name = dup_str(cursor_name);
     return n;
 }
 
@@ -555,10 +614,11 @@ AstNode *ast_set_clause(AstNode *column, AstNode *value) {
     return n;
 }
 
-AstNode *ast_delete(AstNode *table, AstNode *where) {
+AstNode *ast_delete(AstNode *table, AstNode *where, const char *cursor_name) {
     AstNode *n = alloc_node(AST_DELETE);
     n->data.delete_stmt.table = table;
     n->data.delete_stmt.where = where;
+    n->data.delete_stmt.cursor_name = dup_str(cursor_name);
     return n;
 }
 
@@ -775,6 +835,106 @@ AstNode *ast_drop_domain(const char *name, bool cascade) {
     AstNode *n = alloc_node(AST_DROP_DOMAIN);
     n->data.drop_domain.name = strdup(name);
     n->data.drop_domain.cascade = cascade;
+    return n;
+}
+
+/* ========== User-Defined Type Constructors ========== */
+
+AstNode *ast_create_type(AstNode *name, AstNode *under_type, AstList *attributes,
+                         bool is_instantiable, bool is_final) {
+    AstNode *n = alloc_node(AST_CREATE_TYPE);
+    n->data.create_type.name = name;
+    n->data.create_type.under_type = under_type;
+    n->data.create_type.attributes = attributes ? attributes : ast_list_new();
+    n->data.create_type.is_instantiable = is_instantiable;
+    n->data.create_type.is_final = is_final;
+    return n;
+}
+
+AstNode *ast_attribute_def(const char *name, AstNode *data_type) {
+    AstNode *n = alloc_node(AST_ATTRIBUTE_DEF);
+    n->data.attribute_def.name = dup_str(name);
+    n->data.attribute_def.data_type = data_type;
+    return n;
+}
+
+AstNode *ast_alter_type_add(AstNode *type_name, AstNode *attr_def) {
+    AstNode *n = alloc_node(AST_ALTER_TYPE);
+    n->data.alter_type.type_name = type_name;
+    n->data.alter_type.action = "ADD ATTRIBUTE";
+    n->data.alter_type.attr_name = NULL;
+    n->data.alter_type.attr_def = attr_def;
+    n->data.alter_type.cascade = false;
+    return n;
+}
+
+AstNode *ast_alter_type_drop(AstNode *type_name, const char *attr_name, bool cascade) {
+    AstNode *n = alloc_node(AST_ALTER_TYPE);
+    n->data.alter_type.type_name = type_name;
+    n->data.alter_type.action = "DROP ATTRIBUTE";
+    n->data.alter_type.attr_name = dup_str(attr_name);
+    n->data.alter_type.attr_def = NULL;
+    n->data.alter_type.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_drop_type(AstNode *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_TYPE);
+    n->data.drop_type.name = name;
+    n->data.drop_type.cascade = cascade;
+    return n;
+}
+
+AstNode *ast_create_cast(AstNode *source_type, AstNode *target_type, AstNode *function_name, bool as_assignment) {
+    AstNode *n = alloc_node(AST_CREATE_CAST);
+    n->data.create_cast.source_type = source_type;
+    n->data.create_cast.target_type = target_type;
+    n->data.create_cast.function_name = function_name;
+    n->data.create_cast.as_assignment = as_assignment;
+    return n;
+}
+
+/* ========== Assertion Constructors ========== */
+
+AstNode *ast_create_assertion(AstNode *name, AstNode *check_expr) {
+    AstNode *n = alloc_node(AST_CREATE_ASSERTION);
+    n->data.create_assertion.name = name;
+    n->data.create_assertion.check_expr = check_expr;
+    return n;
+}
+
+AstNode *ast_drop_assertion(AstNode *name, bool cascade) {
+    AstNode *n = alloc_node(AST_DROP_ASSERTION);
+    n->data.drop_assertion.name = name;
+    n->data.drop_assertion.cascade = cascade;
+    return n;
+}
+
+/* ========== MATCH Predicate Constructor ========== */
+
+AstNode *ast_match_pred(AstNode *row_expr, AstNode *subquery, bool is_unique, MatchType match_type) {
+    AstNode *n = alloc_node(AST_MATCH_PRED);
+    n->data.match_pred.row_expr = row_expr;
+    n->data.match_pred.subquery = subquery;
+    n->data.match_pred.is_unique = is_unique;
+    n->data.match_pred.match_type = match_type;
+    return n;
+}
+
+/* ========== GET DIAGNOSTICS Constructors ========== */
+
+AstNode *ast_get_diagnostics(bool is_exception, AstNode *exception_number, AstList *items) {
+    AstNode *n = alloc_node(AST_GET_DIAGNOSTICS);
+    n->data.get_diagnostics.is_exception = is_exception;
+    n->data.get_diagnostics.exception_number = exception_number;
+    n->data.get_diagnostics.items = items;
+    return n;
+}
+
+AstNode *ast_diagnostics_item(const char *target_var, const char *item_name) {
+    AstNode *n = alloc_node(AST_DIAGNOSTICS_ITEM);
+    n->data.diagnostics_item.target_var = strdup(target_var);
+    n->data.diagnostics_item.item_name = strdup(item_name);
     return n;
 }
 
@@ -1143,6 +1303,45 @@ AstNode *ast_set_constraints(AstList *constraint_names, bool is_all, bool is_def
     return n;
 }
 
+AstNode *ast_set_transaction(bool is_local, bool has_isolation, IsolationLevel iso,
+                              bool has_access, TxAccessMode access, AstNode *diag_size) {
+    AstNode *n = alloc_node(AST_SET_TRANSACTION);
+    n->data.set_transaction.is_local = is_local;
+    n->data.set_transaction.has_isolation_level = has_isolation;
+    n->data.set_transaction.isolation_level = iso;
+    n->data.set_transaction.has_access_mode = has_access;
+    n->data.set_transaction.access_mode = access;
+    n->data.set_transaction.diagnostics_size = diag_size;
+    return n;
+}
+
+/* ========== Connection Statement Constructors ========== */
+
+AstNode *ast_connect(const char *server, const char *connection_name, const char *username, bool is_default) {
+    AstNode *n = alloc_node(AST_CONNECT);
+    n->data.connect_stmt.server = dup_str(server);
+    n->data.connect_stmt.connection_name = dup_str(connection_name);
+    n->data.connect_stmt.username = dup_str(username);
+    n->data.connect_stmt.is_default = is_default;
+    return n;
+}
+
+AstNode *ast_disconnect(const char *connection_name, bool is_all, bool is_current, bool is_default) {
+    AstNode *n = alloc_node(AST_DISCONNECT);
+    n->data.disconnect_stmt.connection_name = dup_str(connection_name);
+    n->data.disconnect_stmt.is_all = is_all;
+    n->data.disconnect_stmt.is_current = is_current;
+    n->data.disconnect_stmt.is_default = is_default;
+    return n;
+}
+
+AstNode *ast_set_connection(const char *connection_name, bool is_default) {
+    AstNode *n = alloc_node(AST_SET_CONNECTION);
+    n->data.set_connection.connection_name = dup_str(connection_name);
+    n->data.set_connection.is_default = is_default;
+    return n;
+}
+
 /* ========== PSM Statement Constructors ========== */
 
 AstNode *ast_for_stmt(const char *label, const char *loop_var, const char *cursor_name,
@@ -1229,6 +1428,11 @@ const char *ast_kind_name(AstKind kind) {
     case AST_UNIQUE_PRED: return "UNIQUE_PRED";
     case AST_OVERLAPS: return "OVERLAPS";
     case AST_QUANTIFIED_COMP: return "QUANTIFIED_COMP";
+    case AST_IS_DISTINCT_FROM: return "IS_DISTINCT_FROM";
+    case AST_IS_NOT_DISTINCT_FROM: return "IS_NOT_DISTINCT_FROM";
+    case AST_IS_OF: return "IS_OF";
+    case AST_IS_NOT_OF: return "IS_NOT_OF";
+    case AST_TREAT: return "TREAT";
     case AST_CASE_SIMPLE: return "CASE_SIMPLE";
     case AST_CASE_SEARCHED: return "CASE_SEARCHED";
     case AST_WHEN_CLAUSE: return "WHEN_CLAUSE";
@@ -1245,6 +1449,10 @@ const char *ast_kind_name(AstKind kind) {
     case AST_LOWER: return "LOWER";
     case AST_CHAR_LENGTH: return "CHAR_LENGTH";
     case AST_OCTET_LENGTH: return "OCTET_LENGTH";
+    case AST_BIT_LENGTH: return "BIT_LENGTH";
+    case AST_CARDINALITY: return "CARDINALITY";
+    case AST_MOD_FUNC: return "MOD";
+    case AST_OVERLAY: return "OVERLAY";
     case AST_SUBQUERY: return "SUBQUERY";
     case AST_SCALAR_SUBQUERY: return "SCALAR_SUBQUERY";
     case AST_QUERY: return "QUERY";
@@ -1297,6 +1505,16 @@ const char *ast_kind_name(AstKind kind) {
     case AST_CREATE_DOMAIN: return "CREATE_DOMAIN";
     case AST_ALTER_DOMAIN: return "ALTER_DOMAIN";
     case AST_DROP_DOMAIN: return "DROP_DOMAIN";
+    case AST_CREATE_TYPE: return "CREATE_TYPE";
+    case AST_ATTRIBUTE_DEF: return "ATTRIBUTE_DEF";
+    case AST_ALTER_TYPE: return "ALTER_TYPE";
+    case AST_DROP_TYPE: return "DROP_TYPE";
+    case AST_CREATE_CAST: return "CREATE_CAST";
+    case AST_CREATE_ASSERTION: return "CREATE_ASSERTION";
+    case AST_DROP_ASSERTION: return "DROP_ASSERTION";
+    case AST_MATCH_PRED: return "MATCH_PRED";
+    case AST_GET_DIAGNOSTICS: return "GET_DIAGNOSTICS";
+    case AST_DIAGNOSTICS_ITEM: return "DIAGNOSTICS_ITEM";
     case AST_ALTER_ACTION: return "ALTER_ACTION";
     case AST_DECLARE_CURSOR: return "DECLARE_CURSOR";
     case AST_OPEN_CURSOR: return "OPEN_CURSOR";
@@ -1337,6 +1555,10 @@ const char *ast_kind_name(AstKind kind) {
     case AST_SAVEPOINT: return "SAVEPOINT";
     case AST_RELEASE_SAVEPOINT: return "RELEASE_SAVEPOINT";
     case AST_START_TRANSACTION: return "START_TRANSACTION";
+    case AST_SET_TRANSACTION: return "SET_TRANSACTION";
+    case AST_CONNECT: return "CONNECT";
+    case AST_DISCONNECT: return "DISCONNECT";
+    case AST_SET_CONNECTION: return "SET_CONNECTION";
     case AST_SET_SCHEMA: return "SET_SCHEMA";
     case AST_SET_CATALOG: return "SET_CATALOG";
     case AST_SET_ROLE: return "SET_ROLE";
@@ -1457,6 +1679,24 @@ const char *interval_field_name(IntervalField f) {
     }
 }
 
+const char *isolation_level_name(IsolationLevel iso) {
+    switch (iso) {
+    case ISO_READ_UNCOMMITTED: return "READ UNCOMMITTED";
+    case ISO_READ_COMMITTED: return "READ COMMITTED";
+    case ISO_REPEATABLE_READ: return "REPEATABLE READ";
+    case ISO_SERIALIZABLE: return "SERIALIZABLE";
+    default: return "?";
+    }
+}
+
+const char *tx_access_mode_name(TxAccessMode mode) {
+    switch (mode) {
+    case TX_READ_WRITE: return "READ WRITE";
+    case TX_READ_ONLY: return "READ ONLY";
+    default: return "?";
+    }
+}
+
 /* ========== AST Printer ========== */
 
 static void print_indent(int indent) {
@@ -1515,7 +1755,7 @@ void ast_print(AstNode *node, int indent) {
         break;
     case AST_BETWEEN:
     case AST_NOT_BETWEEN:
-        printf("\n");
+        printf("%s\n", node->data.between.symmetric ? " SYMMETRIC" : "");
         print_indent(indent + 1); printf("expr:\n");
         ast_print(node->data.between.expr, indent + 2);
         print_indent(indent + 1); printf("low:\n");
@@ -1568,6 +1808,27 @@ void ast_print(AstNode *node, int indent) {
         printf(": %s\n", op_name(node->data.quant_comp.op));
         ast_print(node->data.quant_comp.left, indent + 1);
         ast_print(node->data.quant_comp.subquery, indent + 1);
+        break;
+    case AST_IS_DISTINCT_FROM:
+    case AST_IS_NOT_DISTINCT_FROM:
+        printf("\n");
+        ast_print(node->data.overlaps.left, indent + 1);
+        ast_print(node->data.overlaps.right, indent + 1);
+        break;
+    case AST_IS_OF:
+    case AST_IS_NOT_OF:
+        printf("\n");
+        print_indent(indent + 1); printf("expr:\n");
+        ast_print(node->data.is_of.expr, indent + 2);
+        print_indent(indent + 1); printf("types:\n");
+        print_list(node->data.is_of.type_list, indent + 2);
+        break;
+    case AST_TREAT:
+        printf("\n");
+        print_indent(indent + 1); printf("expr:\n");
+        ast_print(node->data.treat.expr, indent + 2);
+        print_indent(indent + 1); printf("AS:\n");
+        ast_print(node->data.treat.target_type, indent + 2);
         break;
     case AST_CASE_SIMPLE:
         printf("\n");
@@ -1641,8 +1902,22 @@ void ast_print(AstNode *node, int indent) {
     case AST_LOWER:
     case AST_CHAR_LENGTH:
     case AST_OCTET_LENGTH:
+    case AST_BIT_LENGTH:
+    case AST_CARDINALITY:
         printf("\n");
         ast_print(node->data.is_pred.expr, indent + 1);
+        break;
+    case AST_MOD_FUNC:
+        printf("\n");
+        ast_print(node->data.mod_func.dividend, indent + 1);
+        ast_print(node->data.mod_func.divisor, indent + 1);
+        break;
+    case AST_OVERLAY:
+        printf("\n");
+        ast_print(node->data.overlay.str, indent + 1);
+        ast_print(node->data.overlay.placement, indent + 1);
+        ast_print(node->data.overlay.start, indent + 1);
+        if (node->data.overlay.length) ast_print(node->data.overlay.length, indent + 1);
         break;
     case AST_SUBQUERY:
     case AST_SCALAR_SUBQUERY:
@@ -1659,6 +1934,10 @@ void ast_print(AstNode *node, int indent) {
         printf("%s%s\n", node->data.select_stmt.is_distinct ? " DISTINCT" : "", node->data.select_stmt.is_all ? " ALL" : "");
         print_indent(indent + 1); printf("items:\n");
         print_list(node->data.select_stmt.items, indent + 2);
+        if (node->data.select_stmt.into_targets) {
+            print_indent(indent + 1); printf("INTO:\n");
+            print_list(node->data.select_stmt.into_targets, indent + 2);
+        }
         if (node->data.select_stmt.from) ast_print(node->data.select_stmt.from, indent + 1);
         if (node->data.select_stmt.where) ast_print(node->data.select_stmt.where, indent + 1);
         if (node->data.select_stmt.group_by) ast_print(node->data.select_stmt.group_by, indent + 1);
@@ -1770,7 +2049,9 @@ void ast_print(AstNode *node, int indent) {
         ast_print(node->data.update_stmt.table, indent + 2);
         print_indent(indent + 1); printf("set:\n");
         print_list(node->data.update_stmt.set_clauses, indent + 2);
-        if (node->data.update_stmt.where) {
+        if (node->data.update_stmt.cursor_name) {
+            print_indent(indent + 1); printf("WHERE CURRENT OF: %s\n", node->data.update_stmt.cursor_name);
+        } else if (node->data.update_stmt.where) {
             ast_print(node->data.update_stmt.where, indent + 1);
         }
         break;
@@ -1783,7 +2064,9 @@ void ast_print(AstNode *node, int indent) {
         printf("\n");
         print_indent(indent + 1); printf("table:\n");
         ast_print(node->data.delete_stmt.table, indent + 2);
-        if (node->data.delete_stmt.where) {
+        if (node->data.delete_stmt.cursor_name) {
+            print_indent(indent + 1); printf("WHERE CURRENT OF: %s\n", node->data.delete_stmt.cursor_name);
+        } else if (node->data.delete_stmt.where) {
             ast_print(node->data.delete_stmt.where, indent + 1);
         }
         break;
@@ -1920,6 +2203,94 @@ void ast_print(AstNode *node, int indent) {
     case AST_DROP_DOMAIN:
         printf(": %s%s\n", node->data.drop_domain.name,
                node->data.drop_domain.cascade ? " CASCADE" : "");
+        break;
+    case AST_CREATE_TYPE:
+        printf("%s%s\n",
+               node->data.create_type.is_instantiable ? "" : " NOT INSTANTIABLE",
+               node->data.create_type.is_final ? " FINAL" : " NOT FINAL");
+        print_indent(indent + 1); printf("name:\n");
+        ast_print(node->data.create_type.name, indent + 2);
+        if (node->data.create_type.under_type) {
+            print_indent(indent + 1); printf("UNDER:\n");
+            ast_print(node->data.create_type.under_type, indent + 2);
+        }
+        if (node->data.create_type.attributes && node->data.create_type.attributes->count > 0) {
+            print_indent(indent + 1); printf("attributes:\n");
+            print_list(node->data.create_type.attributes, indent + 2);
+        }
+        break;
+    case AST_ATTRIBUTE_DEF:
+        printf(": %s\n", node->data.attribute_def.name);
+        print_indent(indent + 1); printf("type:\n");
+        ast_print(node->data.attribute_def.data_type, indent + 2);
+        break;
+    case AST_ALTER_TYPE:
+        printf(": %s%s\n", node->data.alter_type.action,
+               node->data.alter_type.cascade ? " CASCADE" : "");
+        print_indent(indent + 1); printf("type:\n");
+        ast_print(node->data.alter_type.type_name, indent + 2);
+        if (node->data.alter_type.attr_def) {
+            print_indent(indent + 1); printf("attribute:\n");
+            ast_print(node->data.alter_type.attr_def, indent + 2);
+        }
+        if (node->data.alter_type.attr_name) {
+            print_indent(indent + 1); printf("attr_name: %s\n", node->data.alter_type.attr_name);
+        }
+        break;
+    case AST_DROP_TYPE:
+        printf("%s\n", node->data.drop_type.cascade ? " CASCADE" : "");
+        print_indent(indent + 1); printf("type:\n");
+        ast_print(node->data.drop_type.name, indent + 2);
+        break;
+    case AST_CREATE_CAST:
+        printf("%s\n", node->data.create_cast.as_assignment ? " AS ASSIGNMENT" : "");
+        print_indent(indent + 1); printf("source:\n");
+        ast_print(node->data.create_cast.source_type, indent + 2);
+        print_indent(indent + 1); printf("target:\n");
+        ast_print(node->data.create_cast.target_type, indent + 2);
+        if (node->data.create_cast.function_name) {
+            print_indent(indent + 1); printf("WITH FUNCTION:\n");
+            ast_print(node->data.create_cast.function_name, indent + 2);
+        } else {
+            print_indent(indent + 1); printf("WITHOUT FUNCTION\n");
+        }
+        break;
+    case AST_CREATE_ASSERTION:
+        printf("\n");
+        print_indent(indent + 1); printf("name:\n");
+        ast_print(node->data.create_assertion.name, indent + 2);
+        print_indent(indent + 1); printf("check:\n");
+        ast_print(node->data.create_assertion.check_expr, indent + 2);
+        break;
+    case AST_DROP_ASSERTION:
+        printf("%s\n", node->data.drop_assertion.cascade ? " CASCADE" : "");
+        print_indent(indent + 1); printf("name:\n");
+        ast_print(node->data.drop_assertion.name, indent + 2);
+        break;
+    case AST_MATCH_PRED:
+        printf("%s%s\n",
+               node->data.match_pred.is_unique ? " UNIQUE" : "",
+               node->data.match_pred.match_type == MATCH_SIMPLE ? " SIMPLE" :
+               node->data.match_pred.match_type == MATCH_PARTIAL ? " PARTIAL" :
+               node->data.match_pred.match_type == MATCH_FULL ? " FULL" : "");
+        print_indent(indent + 1); printf("row:\n");
+        ast_print(node->data.match_pred.row_expr, indent + 2);
+        print_indent(indent + 1); printf("subquery:\n");
+        ast_print(node->data.match_pred.subquery, indent + 2);
+        break;
+    case AST_GET_DIAGNOSTICS:
+        printf("%s\n", node->data.get_diagnostics.is_exception ? " EXCEPTION" : "");
+        if (node->data.get_diagnostics.exception_number) {
+            print_indent(indent + 1); printf("exception_number:\n");
+            ast_print(node->data.get_diagnostics.exception_number, indent + 2);
+        }
+        print_indent(indent + 1); printf("items:\n");
+        for (int i = 0; i < node->data.get_diagnostics.items->count; i++)
+            ast_print(node->data.get_diagnostics.items->items[i], indent + 2);
+        break;
+    case AST_DIAGNOSTICS_ITEM:
+        printf(": %s = %s\n", node->data.diagnostics_item.target_var,
+               node->data.diagnostics_item.item_name);
         break;
     case AST_DECLARE_CURSOR:
         printf(": %s%s%s%s\n",
@@ -2196,6 +2567,52 @@ void ast_print(AstNode *node, int indent) {
         break;
     case AST_START_TRANSACTION:
         printf("\n");
+        break;
+    case AST_SET_TRANSACTION:
+        printf("%s", node->data.set_transaction.is_local ? " LOCAL" : "");
+        if (node->data.set_transaction.has_isolation_level) {
+            printf(" %s", isolation_level_name(node->data.set_transaction.isolation_level));
+        }
+        if (node->data.set_transaction.has_access_mode) {
+            printf(" %s", tx_access_mode_name(node->data.set_transaction.access_mode));
+        }
+        printf("\n");
+        if (node->data.set_transaction.diagnostics_size) {
+            print_indent(indent + 1); printf("DIAGNOSTICS SIZE:\n");
+            ast_print(node->data.set_transaction.diagnostics_size, indent + 2);
+        }
+        break;
+    case AST_CONNECT:
+        if (node->data.connect_stmt.is_default) {
+            printf(": DEFAULT\n");
+        } else {
+            printf(": %s", node->data.connect_stmt.server ? node->data.connect_stmt.server : "");
+            if (node->data.connect_stmt.connection_name) {
+                printf(" AS %s", node->data.connect_stmt.connection_name);
+            }
+            if (node->data.connect_stmt.username) {
+                printf(" USER %s", node->data.connect_stmt.username);
+            }
+            printf("\n");
+        }
+        break;
+    case AST_DISCONNECT:
+        if (node->data.disconnect_stmt.is_all) {
+            printf(": ALL\n");
+        } else if (node->data.disconnect_stmt.is_current) {
+            printf(": CURRENT\n");
+        } else if (node->data.disconnect_stmt.is_default) {
+            printf(": DEFAULT\n");
+        } else {
+            printf(": %s\n", node->data.disconnect_stmt.connection_name ? node->data.disconnect_stmt.connection_name : "");
+        }
+        break;
+    case AST_SET_CONNECTION:
+        if (node->data.set_connection.is_default) {
+            printf(": DEFAULT\n");
+        } else {
+            printf(": %s\n", node->data.set_connection.connection_name ? node->data.set_connection.connection_name : "");
+        }
         break;
     case AST_SET_SCHEMA:
         printf(": %s\n", node->data.set_schema.value ? node->data.set_schema.value : "");

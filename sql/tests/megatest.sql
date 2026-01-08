@@ -1283,4 +1283,249 @@ BEGIN
     END CASE
 END;
 
+-- ============================================================================
+-- NEW SQL:1999 FEATURES (Phase 1-3)
+-- ============================================================================
+
+-- MOD function
+SELECT MOD(10, 3);
+SELECT MOD(17, 5);
+SELECT MOD(a, b) FROM t;
+
+-- BIT_LENGTH function
+SELECT BIT_LENGTH('hello');
+SELECT BIT_LENGTH(data) FROM files;
+
+-- CARDINALITY function
+SELECT CARDINALITY(arr);
+SELECT CARDINALITY(my_array) FROM t;
+
+-- IS [NOT] DISTINCT FROM predicate
+SELECT * FROM t WHERE a IS DISTINCT FROM b;
+SELECT * FROM t WHERE a IS NOT DISTINCT FROM b;
+SELECT * FROM t WHERE x IS DISTINCT FROM NULL;
+
+-- BETWEEN SYMMETRIC/ASYMMETRIC
+SELECT * FROM t WHERE x BETWEEN 1 AND 10;
+SELECT * FROM t WHERE x BETWEEN SYMMETRIC 10 AND 1;
+SELECT * FROM t WHERE x BETWEEN ASYMMETRIC low AND high;
+SELECT * FROM t WHERE x NOT BETWEEN SYMMETRIC 1 AND 10;
+
+-- SET TRANSACTION statements
+SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+SET TRANSACTION READ ONLY;
+SET TRANSACTION READ WRITE;
+SET LOCAL TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY;
+SET TRANSACTION DIAGNOSTICS SIZE 10;
+
+-- Connection statements
+CONNECT TO DEFAULT;
+CONNECT TO myserver;
+CONNECT TO 'myserver.example.com';
+CONNECT TO myserver AS conn1;
+CONNECT TO myserver USER admin;
+CONNECT TO myserver AS conn1 USER admin;
+DISCONNECT ALL;
+DISCONNECT CURRENT;
+DISCONNECT DEFAULT;
+DISCONNECT conn1;
+SET CONNECTION DEFAULT;
+SET CONNECTION conn1;
+
+-- Positioned UPDATE/DELETE (WHERE CURRENT OF)
+UPDATE employees SET salary = 50000 WHERE CURRENT OF emp_cursor;
+UPDATE t SET a = 1, b = 2 WHERE CURRENT OF mycursor;
+DELETE FROM employees WHERE CURRENT OF emp_cursor;
+DELETE FROM t WHERE CURRENT OF mycursor;
+
+-- SELECT INTO (single row select)
+SELECT name INTO emp_name FROM employees WHERE id = 1;
+SELECT a, b INTO v1, v2 FROM t WHERE x = 1;
+SELECT DISTINCT col INTO var FROM t WHERE id = 1;
+SELECT COUNT(*) INTO total FROM t;
+
+-- ============================================================================
+-- SQL:1999 OBJECT-RELATIONAL FEATURES (Phase 4)
+-- ============================================================================
+
+-- ===== CREATE TYPE (Structured Types) =====
+
+-- Simple structured type
+CREATE TYPE address_type AS (
+    street VARCHAR(100),
+    city VARCHAR(50),
+    zip CHAR(10)
+);
+
+-- Structured type with multiple attributes
+CREATE TYPE person_type AS (
+    name VARCHAR(100),
+    age INTEGER,
+    email VARCHAR(200)
+);
+
+-- Type with FINAL (default - cannot be subtyped)
+CREATE TYPE point_type AS (
+    x DECIMAL(10,2),
+    y DECIMAL(10,2)
+) FINAL;
+
+-- Type with NOT FINAL (can be subtyped)
+CREATE TYPE vehicle_type AS (
+    make VARCHAR(50),
+    model VARCHAR(50),
+    model_year INTEGER
+) NOT FINAL;
+
+-- Type with NOT INSTANTIABLE (abstract type)
+CREATE TYPE abstract_entity AS (
+    id INTEGER,
+    created_at TIMESTAMP
+) NOT INSTANTIABLE;
+
+-- Subtype using UNDER
+CREATE TYPE employee_type UNDER person_type AS (
+    emp_id INTEGER,
+    department VARCHAR(50)
+);
+
+-- Subtype with NOT FINAL
+CREATE TYPE manager_type UNDER employee_type AS (
+    reports_count INTEGER
+) NOT FINAL;
+
+-- ===== ALTER TYPE =====
+
+-- Add attribute
+ALTER TYPE person_type ADD ATTRIBUTE phone VARCHAR(20);
+ALTER TYPE address_type ADD ATTRIBUTE country VARCHAR(50);
+
+-- Drop attribute
+ALTER TYPE person_type DROP ATTRIBUTE phone;
+ALTER TYPE person_type DROP ATTRIBUTE temp_field CASCADE;
+ALTER TYPE person_type DROP ATTRIBUTE old_attr RESTRICT;
+
+-- ===== DROP TYPE =====
+
+DROP TYPE temp_type;
+DROP TYPE old_type CASCADE;
+DROP TYPE deprecated_type RESTRICT;
+
+-- ===== TYPE Predicate (IS [NOT] OF) =====
+
+-- Basic type predicate
+SELECT * FROM entities WHERE entity IS OF (person_type);
+SELECT * FROM entities WHERE entity IS NOT OF (employee_type);
+
+-- Multiple types
+SELECT * FROM shapes WHERE shape IS OF (circle_type, rectangle_type, triangle_type);
+SELECT * FROM shapes WHERE shape IS NOT OF (polygon_type);
+
+-- With qualified names
+SELECT * FROM t WHERE val IS OF (myschema.mytype);
+SELECT * FROM entities WHERE obj IS NOT OF (schema1.type1, schema2.type2);
+
+-- ===== TREAT Expression =====
+
+-- Basic TREAT
+SELECT TREAT(entity AS employee_type) FROM entities;
+SELECT TREAT(shape AS circle_type) FROM shapes;
+
+-- TREAT with qualified names
+SELECT TREAT(val AS myschema.mytype) FROM t;
+SELECT TREAT(obj AS hr.employee_type) FROM objects;
+
+-- TREAT in expressions
+SELECT * FROM entities WHERE TREAT(entity AS employee_type) IS NOT NULL;
+SELECT name, TREAT(entity AS person_type) AS typed_entity FROM entities;
+
+-- ===== CREATE CAST =====
+
+-- Cast with function
+CREATE CAST (INTEGER AS VARCHAR(20)) WITH FUNCTION int_to_varchar;
+CREATE CAST (VARCHAR(50) AS INTEGER) WITH FUNCTION varchar_to_int;
+
+-- Cast with function AS ASSIGNMENT (implicit assignment context)
+CREATE CAST (NUMERIC AS FLOAT) WITH FUNCTION numeric_to_float AS ASSIGNMENT;
+CREATE CAST (DATE AS VARCHAR(10)) WITH FUNCTION date_to_str AS ASSIGNMENT;
+
+-- Cast without function (binary compatible types)
+CREATE CAST (SMALLINT AS INTEGER) WITHOUT FUNCTION;
+CREATE CAST (VARCHAR(100) AS CLOB) WITHOUT FUNCTION;
+
+-- Cast without function AS ASSIGNMENT
+CREATE CAST (INTEGER AS BIGINT) WITHOUT FUNCTION AS ASSIGNMENT;
+CREATE CAST (CHAR(10) AS VARCHAR(100)) WITHOUT FUNCTION AS ASSIGNMENT;
+
+-- Cast with qualified type names (UDTs)
+CREATE CAST (myschema.source_type AS myschema.target_type) WITH FUNCTION myschema.convert_func;
+CREATE CAST (hr.employee_type AS VARCHAR(500)) WITH FUNCTION hr.emp_to_string;
+CREATE CAST (INTEGER AS myschema.mytype) WITH FUNCTION myschema.int_to_mytype AS ASSIGNMENT;
+
+-- ============================================================================
+-- SQL:1999 COMPLETENESS FEATURES (Phase 5)
+-- ============================================================================
+
+-- ===== CREATE ASSERTION (Schema-level Constraints) =====
+
+-- Simple assertions
+CREATE ASSERTION positive_balance CHECK (balance > 0);
+CREATE ASSERTION valid_dates CHECK (end_date >= start_date);
+CREATE ASSERTION non_negative_quantity CHECK (quantity >= 0);
+
+-- Assertions with complex conditions
+CREATE ASSERTION min_employees CHECK (
+    (SELECT COUNT(*) FROM employees) >= 1
+);
+CREATE ASSERTION unique_manager_per_dept CHECK (
+    (SELECT COUNT(DISTINCT manager_id) FROM departments) =
+    (SELECT COUNT(*) FROM departments WHERE manager_id IS NOT NULL)
+);
+
+-- DROP ASSERTION
+DROP ASSERTION positive_balance;
+DROP ASSERTION valid_dates CASCADE;
+DROP ASSERTION temp_constraint RESTRICT;
+DROP ASSERTION myschema.my_assertion CASCADE;
+
+-- ===== MATCH Predicate =====
+
+-- Basic MATCH predicate
+SELECT * FROM t WHERE x MATCH (SELECT y FROM s);
+SELECT * FROM t WHERE col MATCH (SELECT val FROM ref_table);
+
+-- MATCH with UNIQUE modifier
+SELECT * FROM orders WHERE customer_ref MATCH UNIQUE (SELECT id FROM customers);
+SELECT * FROM t WHERE val MATCH UNIQUE (SELECT x FROM s);
+
+-- MATCH with type modifiers
+SELECT * FROM t WHERE val MATCH SIMPLE (SELECT x FROM s);
+SELECT * FROM t WHERE val MATCH PARTIAL (SELECT x FROM s);
+SELECT * FROM t WHERE val MATCH FULL (SELECT x FROM s);
+
+-- MATCH with both UNIQUE and type
+SELECT * FROM t WHERE col MATCH UNIQUE SIMPLE (SELECT x FROM s);
+SELECT * FROM t WHERE col MATCH UNIQUE PARTIAL (SELECT x FROM s);
+SELECT * FROM t WHERE col MATCH UNIQUE FULL (SELECT x FROM s);
+
+-- ===== GET DIAGNOSTICS =====
+
+-- Statement information items
+GET DIAGNOSTICS myvar = ROW_COUNT;
+GET DIAGNOSTICS cnt = ROW_COUNT, cmd = COMMAND_FUNCTION;
+GET DIAGNOSTICS num_rows = ROW_COUNT;
+
+-- Exception diagnostics (condition information)
+GET DIAGNOSTICS EXCEPTION 1 msg = MESSAGE_TEXT;
+GET DIAGNOSTICS EXCEPTION 1 code = SQLSTATE;
+GET DIAGNOSTICS EXCEPTION 1 code = SQLSTATE, msg = MESSAGE_TEXT;
+GET DIAGNOSTICS EXCEPTION 2 msg = MESSAGE_TEXT, detail = MESSAGE_LENGTH;
+
+-- Multiple diagnostic items
+GET DIAGNOSTICS cnt = ROW_COUNT, func = COMMAND_FUNCTION, more = MORE;
+
 -- End of megatest
