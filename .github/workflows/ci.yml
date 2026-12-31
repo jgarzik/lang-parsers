@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main, updates]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain and native syntax oracles
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            flex bison byacc gcc gfortran python3 nodejs graphviz
+
+      - name: Build and test with flex + bison (yacc)
+        run: |
+          make LEX=flex YACC="bison -y" all
+          make LEX=flex YACC="bison -y" check
+
+      - name: Run AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          make LEX=flex YACC="bison -y" asan
+
+      - name: Cross-check test and example files with native compilers
+        run: make syntax
+
+      - name: Verify POSIX yacc portability with byacc
+        run: |
+          make clean
+          make LEX=flex YACC=byacc all
+          make LEX=flex YACC=byacc check

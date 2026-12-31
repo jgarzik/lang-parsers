@@ -1,0 +1,38 @@
+TRANSLATION_UNIT
+  PROGRAM: prec_test
+    SPEC_PART
+      TYPE_DECL
+        INTRINSIC_TYPE: REAL
+        ENTITY_DECL: a
+        ENTITY_DECL: b
+        ENTITY_DECL: d
+      TYPE_DECL
+        INTRINSIC_TYPE: COMPLEX
+        ENTITY_DECL: z
+      TYPE_DECL
+        INTRINSIC_TYPE: LOGICAL
+        ENTITY_DECL: eq
+    EXEC_PART
+      ASSIGNMENT
+        NAME: a
+        UNARYOP: -
+          BINOP: **
+            INT: 2
+            INT: 2
+      ASSIGNMENT
+        NAME: b
+        BINOP: **
+          INT: 2
+          UNARYOP: -
+            INT: 3
+      ASSIGNMENT
+        NAME: d
+        REAL: 1e+10
+      ASSIGNMENT
+        NAME: z
+        COMPLEX: (1.5, -2.5)
+      ASSIGNMENT
+        NAME: eq
+        BINOP: ==
+          INT: 1
+          INT: 2

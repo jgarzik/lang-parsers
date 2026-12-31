@@ -1,0 +1,14 @@
+PROGRAM
+  FUNC_DECL: f
+    body:
+      BLOCK
+        RETURN
+        EXPR_STMT
+          BINOP: +
+            NUM: 1
+            NUM: 2
+  EXPR_STMT
+    IDENT: a
+  EXPR_STMT
+    UNARYOP: ++(pre)
+      IDENT: b

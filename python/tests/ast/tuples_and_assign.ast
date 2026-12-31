@@ -1,0 +1,24 @@
+MODULE
+  ASSIGN
+    targets:
+      NAME: single
+    value:
+      TUPLE
+        INT: 1
+  ASSIGN
+    targets:
+      NAME: plain
+    value:
+      INT: 1
+  ASSIGN
+    targets:
+      TUPLE
+        NAME: a
+        NAME: b
+      TUPLE
+        NAME: c
+        NAME: d
+    value:
+      TUPLE
+        INT: 1
+        INT: 2

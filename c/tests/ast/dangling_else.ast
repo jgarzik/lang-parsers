@@ -1,0 +1,41 @@
+TRANSLATION_UNIT
+  FUNC_DEF
+    specs:
+      TYPE_SPEC: void
+    declarator:
+      FUNC_DECL
+        NAME: f
+        params:
+          PARAM
+            specs:
+              TYPE_SPEC: int
+            declarator:
+              NAME: a
+          PARAM
+            specs:
+              TYPE_SPEC: int
+            declarator:
+              NAME: b
+    body:
+      COMPOUND
+        IF
+          cond:
+            NAME: a
+          then:
+            IF
+              cond:
+                NAME: b
+              then:
+                EXPR_STMT
+                  ASSIGN: =
+                    lhs:
+                      NAME: a
+                    rhs:
+                      INT: 1
+              else:
+                EXPR_STMT
+                  ASSIGN: =
+                    lhs:
+                      NAME: a
+                    rhs:
+                      INT: 2

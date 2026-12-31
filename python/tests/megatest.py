@@ -1,4 +1,4 @@
-# Python 3.9 Comprehensive Parser Test
+# Python Comprehensive Parser Test
 # This file tests all major grammar elements organized by category
 
 # ============================================================================

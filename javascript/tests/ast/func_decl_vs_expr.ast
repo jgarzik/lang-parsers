@@ -1,0 +1,17 @@
+PROGRAM
+  FUNC_DECL: decl
+    params:
+      IDENT: a
+    body:
+      BLOCK
+        RETURN
+          IDENT: a
+  VAR
+    VARDECL: expr
+      FUNC_EXPR: named
+        params:
+          IDENT: b
+        body:
+          BLOCK
+            RETURN
+              IDENT: b

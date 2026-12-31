@@ -2,7 +2,7 @@
  * ast.h - SQL:1999 Abstract Syntax Tree Definitions
  *
  * Simple tagged union AST for educational purposes.
- * Line numbers are captured automatically via extern yylineno.
+ * Line numbers are captured automatically via extern lex_lineno.
  */
 
 #ifndef SQL99_AST_H
@@ -11,8 +11,10 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
-/* Line number from lexer */
-extern int yylineno;
+/* Line and column numbers from lexer */
+extern int lex_lineno;
+extern int lex_col;
+extern const char *lex_filename;
 
 /* Forward declarations */
 typedef struct AstNode AstNode;
@@ -144,7 +146,7 @@ typedef enum {
     /* Literals */
     AST_INT_LIT, AST_DECIMAL_LIT, AST_STRING_LIT, AST_BOOL_LIT,
     AST_NULL_LIT, AST_DATE_LIT, AST_TIME_LIT, AST_TIMESTAMP_LIT,
-    AST_INTERVAL_LIT, AST_BIT_LIT, AST_HEX_LIT,
+    AST_INTERVAL_LIT, AST_BIT_LIT, AST_HEX_LIT, AST_PARAM_MARKER,
 
     /* Names and references */
     AST_IDENT, AST_QUALIFIED_NAME, AST_COLUMN_REF,
@@ -304,7 +306,7 @@ typedef enum {
     AST_SET_SESSION_AUTHORIZATION, AST_SET_CONSTRAINTS,
 
     /* PSM additions */
-    AST_FOR_STMT, AST_CASE_STMT,
+    AST_FOR_STMT, AST_CASE_STMT, AST_DECLARE_VAR, AST_SET_VAR,
 
     /* Diagnostics */
     AST_GET_DIAGNOSTICS, AST_DIAGNOSTICS_ITEM,
@@ -319,6 +321,7 @@ struct AstList {
     AstNode **items;
     int count;
     int capacity;
+    struct AstList *next_alloc;
 };
 
 /* ========== AST Node ========== */
@@ -506,13 +509,13 @@ struct AstNode {
         struct { AstNode *table; AstList *columns; AstNode *source; } insert_stmt;
 
         /* UPDATE statement (cursor_name for positioned UPDATE: WHERE CURRENT OF) */
-        struct { AstNode *table; AstList *set_clauses; AstNode *where; char *cursor_name; bool is_only; } update_stmt;
+        struct { AstNode *table; char *alias; AstList *set_clauses; AstNode *where; char *cursor_name; bool is_only; } update_stmt;
 
         /* SET clause */
         struct { AstNode *column; AstNode *value; } set_clause;
 
         /* DELETE statement (cursor_name for positioned DELETE: WHERE CURRENT OF) */
-        struct { AstNode *table; AstNode *where; char *cursor_name; bool is_only; } delete_stmt;
+        struct { AstNode *table; char *alias; AstNode *where; char *cursor_name; bool is_only; } delete_stmt;
 
         /* CREATE TABLE */
         struct { AstNode *name; AstList *elements; bool is_temp; bool is_global; } create_table;
@@ -1014,6 +1017,19 @@ struct AstNode {
             AstNode *else_body;         /* Statement list for ELSE */
         } case_stmt;
 
+        /* PSM local variable declaration: DECLARE var type [DEFAULT expr] */
+        struct {
+            char *name;
+            AstNode *data_type;
+            AstNode *default_val;
+        } declare_var;
+
+        /* PSM variable assignment: SET var = expr */
+        struct {
+            char *name;
+            AstNode *value;
+        } set_var;
+
         /* Statement list */
         struct { AstList *stmts; } stmt_list;
 
@@ -1078,6 +1094,13 @@ struct AstNode {
     } data;
 };
 
+/* ========== Arena & Memory Management ========== */
+
+char *ast_strdup(const char *s);
+char *ast_qualified_name_join(const AstNode *qn);
+void ast_free(AstNode *node);
+void ast_free_all(void);
+
 /* ========== List Functions ========== */
 
 AstList *ast_list_new(void);
@@ -1098,6 +1121,7 @@ AstNode *ast_timestamp_lit(const char *value);
 AstNode *ast_interval_lit(const char *value);
 AstNode *ast_bit_lit(const char *value);
 AstNode *ast_hex_lit(const char *value);
+AstNode *ast_param_marker(void);
 
 /* ========== Name Constructors ========== */
 
@@ -1212,9 +1236,9 @@ AstNode *ast_row(AstList *exprs);
 /* ========== DML Constructors ========== */
 
 AstNode *ast_insert(AstNode *table, AstList *columns, AstNode *source);
-AstNode *ast_update(AstNode *table, AstList *set_clauses, AstNode *where, const char *cursor_name, bool is_only);
+AstNode *ast_update(AstNode *table, const char *alias, AstList *set_clauses, AstNode *where, const char *cursor_name, bool is_only);
 AstNode *ast_set_clause(AstNode *column, AstNode *value);
-AstNode *ast_delete(AstNode *table, AstNode *where, const char *cursor_name, bool is_only);
+AstNode *ast_delete(AstNode *table, const char *alias, AstNode *where, const char *cursor_name, bool is_only);
 AstNode *ast_default_values(void);
 
 /* ========== DDL Constructors ========== */
@@ -1371,6 +1395,8 @@ AstNode *ast_set_connection(const char *connection_name, bool is_default);
 AstNode *ast_for_stmt(const char *label, const char *loop_var, const char *cursor_name,
                       bool is_insensitive, bool is_sensitive, AstNode *query, AstNode *body);
 AstNode *ast_case_stmt(bool is_simple, AstNode *operand, AstList *when_clauses, AstNode *else_body);
+AstNode *ast_declare_var(const char *name, AstNode *data_type, AstNode *default_val);
+AstNode *ast_set_var(const char *name, AstNode *value);
 
 /* ========== Dynamic SQL Constructors ========== */
 
@@ -1390,9 +1416,10 @@ AstNode *ast_script(AstList *stmts);
 AstNode *ast_stmt_list(AstList *stmts);
 AstNode *ast_empty_stmt(void);
 
-/* ========== Debug ========== */
+/* ========== Debug & Visualization ========== */
 
 void ast_print(AstNode *node, int indent);
+void ast_print_dot(AstNode *root);
 const char *ast_kind_name(AstKind kind);
 const char *op_name(Operator op);
 const char *join_type_name(JoinType jt);

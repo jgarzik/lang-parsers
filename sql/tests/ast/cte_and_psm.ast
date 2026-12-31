@@ -1,0 +1,80 @@
+SCRIPT
+  QUERY
+    WITH RECURSIVE
+      CTE: tree
+        IDENT: id
+        QUERY
+          SET_OP: UNION ALL
+            SELECT
+              items:
+                SELECT_ITEM
+                  COLUMN_REF
+                    IDENT: id
+              FROM
+                TABLE_REF
+                  QUALIFIED_NAME
+                    IDENT: nodes
+              WHERE
+                IS_NULL
+                  COLUMN_REF
+                    IDENT: parent_id
+            SELECT
+              items:
+                SELECT_ITEM
+                  COLUMN_REF
+                    IDENT: n
+                    IDENT: id
+              FROM
+                JOIN: INNER
+                  left:
+                    TABLE_REF AS n
+                      QUALIFIED_NAME
+                        IDENT: nodes
+                  right:
+                    TABLE_REF AS t
+                      QUALIFIED_NAME
+                        IDENT: tree
+                  condition:
+                    JOIN_ON
+                      BINOP: =
+                        COLUMN_REF
+                          IDENT: n
+                          IDENT: parent_id
+                        COLUMN_REF
+                          IDENT: t
+                          IDENT: id
+        SEARCH_CLAUSE: DEPTH FIRST SET seq
+          SORT_SPEC ASC
+            COLUMN_REF
+              IDENT: id
+        CYCLE_CLAUSE: SET is_cyc USING PATH
+          IDENT: id
+          INT_LIT: 1
+          INT_LIT: 0
+    SELECT
+      items:
+        SELECT_ITEM
+          COLUMN_REF
+            IDENT: id
+        SELECT_ITEM
+          COLUMN_REF
+            IDENT: seq
+      FROM
+        TABLE_REF
+          QUALIFIED_NAME
+            IDENT: tree
+  CREATE_PROCEDURE: hr.bump
+    PARAMS:
+      PARAM_DECL: IN emp_id
+        DATA_TYPE: INTEGER
+    BODY:
+      STMT_LIST
+        DECLARE_VAR: bonus
+          DATA_TYPE: INTEGER
+          default:
+            INT_LIT: 100
+        SET_VAR: bonus
+          BINOP: +
+            COLUMN_REF
+              IDENT: bonus
+            INT_LIT: 50

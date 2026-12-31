@@ -1,0 +1,46 @@
+TRANSLATION_UNIT
+  DECL
+    specs:
+      STORAGE_CLASS: typedef
+      TYPE_SPEC: int
+    declarators:
+      INIT_DECLARATOR
+        declarator:
+          NAME: Score
+  DECL
+    specs:
+      TYPE_SPEC: int
+    declarators:
+      INIT_DECLARATOR
+        declarator:
+          FUNC_DECL (variadic)
+            NAME: printf_like
+            params:
+              PARAM
+                specs:
+                  TYPE_QUAL: const
+                  TYPE_SPEC: char
+                declarator:
+                  POINTER
+                    NAME: fmt
+              ELLIPSIS_PARAM
+  FUNC_DEF
+    specs:
+      TYPE_SPEC: typedef-name Score
+    declarator:
+      FUNC_DECL
+        NAME: make
+        params:
+          PARAM
+            specs:
+              TYPE_SPEC: void
+    body:
+      COMPOUND
+        RETURN
+          COMPOUND_LITERAL
+            type:
+              TYPE_NAME
+                TYPE_SPEC: typedef-name Score
+            init:
+              INIT_LIST
+                INT: 42

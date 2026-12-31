@@ -15,5 +15,9 @@ y.tab.c
 y.tab.h
 y.output
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Parser executables
 */parser

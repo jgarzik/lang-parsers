@@ -1,296 +1,424 @@
 /*
- * js.l - POSIX lex scanner for JavaScript ES5.1
+ * js.l - Portable POSIX lex scanner for ECMAScript 5.1 (yylex_raw)
  *
- * This is the raw scanner (yylex_raw). The actual yylex() is provided by
- * js_shim.c which wraps this scanner to implement ASI and goal state management.
+ * Wrapped by js_shim.c (which implements ECMA-262 5.1 ASI and lexical goal
+ * switching between InputElementDiv and InputElementRegExp).
+ *
+ * Uniform CLI: [--ast | --dot | --tokens | --help] [file]
  */
 
 %{
+#include <ctype.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "y.tab.h"
 #include "ast.h"
+#include "y.tab.h"
 
-/* Rename generated scanner function to yylex_raw */
 #define yylex yylex_raw
 
-/* Line number tracking - POSIX lex doesn't provide this */
-int yylineno = 1;
+int lex_lineno = 1;
+int lex_col = 1;
+const char *lex_filename = "<stdin>";
+int lex_errors = 0;
 
-/* Goal state for regex vs division - defined in js_shim.c */
 typedef enum { GOAL_DIV, GOAL_REGEXP } LexGoal;
 extern LexGoal g_goal;
-
-/* Line terminator flag for ASI - defined in js_shim.c */
 extern int g_saw_line_terminator;
 
-/* String buffer for string/regex accumulation */
-static char string_buf[4096];
-static char *string_ptr;
+extern int yyparse(void);
+extern AstNode *parse_result;
+extern int parse_errors;
 
-/* Helper function declarations */
+/* Track active start condition so yywrap() catches EOF errors cleanly. */
+enum JsLexState {
+    JSTATE_INIT = 0,
+    JSTATE_STR_SQ,
+    JSTATE_STR_DQ,
+    JSTATE_LINE_COMMENT,
+    JSTATE_BLOCK_COMMENT
+};
+static int js_lex_state = JSTATE_INIT;
+static int js_state_start_line = 1;
+
+static void lex_error(const char *msg) {
+    lex_errors++;
+    fprintf(stderr, "%s:%d:%d: error: %s\n",
+            lex_filename, lex_lineno, lex_col, msg);
+}
+
+/* ========== Growable String Buffer ========== */
+
+static char *sbuf = NULL;
+static size_t sbuf_len = 0;
+static size_t sbuf_cap = 0;
+
+static void sbuf_reset(void) {
+    if (!sbuf) {
+        sbuf_cap = 256;
+        sbuf = (char *)malloc(sbuf_cap);
+        if (!sbuf) {
+            fprintf(stderr, "Out of memory\n");
+            exit(1);
+        }
+    }
+    sbuf_len = 0;
+    sbuf[0] = '\0';
+}
+
+static void sbuf_push(char c) {
+    if (sbuf_len + 2 >= sbuf_cap) {
+        sbuf_cap = sbuf_cap ? sbuf_cap * 2 : 256;
+        char *nb = (char *)realloc(sbuf, sbuf_cap);
+        if (!nb) {
+            fprintf(stderr, "Out of memory\n");
+            exit(1);
+        }
+        sbuf = nb;
+    }
+    sbuf[sbuf_len++] = c;
+    sbuf[sbuf_len] = '\0';
+}
+
+static void sbuf_push_str(const char *s) {
+    for (; *s; s++)
+        sbuf_push(*s);
+}
+
+static void sbuf_push_utf8(unsigned int cp) {
+    if (cp == 0) {
+        /* Represent NUL safely as \0 escape text in C strings */
+        sbuf_push('\\');
+        sbuf_push('0');
+    } else if (cp < 0x80u) {
+        sbuf_push((char)cp);
+    } else if (cp < 0x800u) {
+        sbuf_push((char)(0xC0u | (cp >> 6)));
+        sbuf_push((char)(0x80u | (cp & 0x3Fu)));
+    } else if (cp < 0x10000u) {
+        sbuf_push((char)(0xE0u | (cp >> 12)));
+        sbuf_push((char)(0x80u | ((cp >> 6) & 0x3Fu)));
+        sbuf_push((char)(0x80u | (cp & 0x3Fu)));
+    } else {
+        sbuf_push((char)(0xF0u | (cp >> 18)));
+        sbuf_push((char)(0x80u | ((cp >> 12) & 0x3Fu)));
+        sbuf_push((char)(0x80u | ((cp >> 6) & 0x3Fu)));
+        sbuf_push((char)(0x80u | (cp & 0x3Fu)));
+    }
+}
+
+static char *sbuf_dup(void) {
+    char *copy = strdup(sbuf ? sbuf : "");
+    if (!copy) {
+        fprintf(stderr, "Out of memory\n");
+        exit(1);
+    }
+    return copy;
+}
+
+static void sbuf_free(void) {
+    free(sbuf);
+    sbuf = NULL;
+    sbuf_len = 0;
+    sbuf_cap = 0;
+}
+
+/* Forward declarations for section-3 scanners */
 static int scan_regexp(void);
-static void string_append(char c);
-static void string_append_str(const char *s);
-static char *string_finish(void);
-static int parse_hex_escape(const char *s, int len);
-static int is_ident_start(int c);
-static int is_ident_continue(int c);
-static int is_hex_digit(int c);
-static void scan_ident_continuation(void);
-static int scan_ident_with_escapes(int first_char);
-static int scan_ident_maybe_escape(const char *prefix);
-
+static int parse_hex(const char *s, int len);
+static int decode_identifier(const char *raw);
 %}
 
-/* Start conditions */
-%x STRING_SQ STRING_DQ
-%x LINE_COMMENT BLOCK_COMMENT
+%x STRING_SQ STRING_DQ LINE_COMMENT BLOCK_COMMENT
 
-/* Substitution definitions */
 DIGIT       [0-9]
 HEXDIG      [0-9A-Fa-f]
-LETTER      [A-Za-z_$]
-IDENT       {LETTER}({LETTER}|{DIGIT})*
+ID_START    ([A-Za-z_$\x80-\xFF]|\\u{HEXDIG}{4})
+ID_PART     ([A-Za-z0-9_$\x80-\xFF]|\\u{HEXDIG}{4})
+IDENT       {ID_START}{ID_PART}*
 EXPONENT    [eE][+-]?{DIGIT}+
 
 %%
 
-    /* Note: g_saw_line_terminator is reset by the shim after reading it,
-     * not here in the lexer. The lexer only SETS the flag when newlines
-     * are seen; the shim clears it after processing. */
-
-    /* Whitespace - track line terminators */
-[ \t\f\v]+          { /* skip horizontal whitespace */ }
-\r\n                { g_saw_line_terminator = 1; yylineno++; }
-\r                  { g_saw_line_terminator = 1; yylineno++; }
-\n                  { g_saw_line_terminator = 1; yylineno++; }
-
-    /* Single-line comment - use start condition */
-"//"                { BEGIN(LINE_COMMENT); }
-<LINE_COMMENT>\r\n  { g_saw_line_terminator = 1; yylineno++; BEGIN(INITIAL); }
-<LINE_COMMENT>\r    { g_saw_line_terminator = 1; yylineno++; BEGIN(INITIAL); }
-<LINE_COMMENT>\n    { g_saw_line_terminator = 1; yylineno++; BEGIN(INITIAL); }
-<LINE_COMMENT>.     { /* skip comment content */ }
-<LINE_COMMENT><<EOF>> { BEGIN(INITIAL); }
-
-    /* Block comment - use start condition */
-"/*"                { BEGIN(BLOCK_COMMENT); }
-<BLOCK_COMMENT>"*/" { BEGIN(INITIAL); }
-<BLOCK_COMMENT>\r\n { g_saw_line_terminator = 1; yylineno++; }
-<BLOCK_COMMENT>\r   { g_saw_line_terminator = 1; yylineno++; }
-<BLOCK_COMMENT>\n   { g_saw_line_terminator = 1; yylineno++; }
-<BLOCK_COMMENT>.    { /* skip comment content */ }
-<BLOCK_COMMENT><<EOF>> { fprintf(stderr, "Error: unterminated block comment at line %d\n", yylineno); exit(1); }
-
-    /* Keywords - ES5.1 */
-"break"             { return TOK_BREAK; }
-"case"              { return TOK_CASE; }
-"catch"             { return TOK_CATCH; }
-"continue"          { return TOK_CONTINUE; }
-"debugger"          { return TOK_DEBUGGER; }
-"default"           { return TOK_DEFAULT; }
-"delete"            { return TOK_DELETE; }
-"do"                { return TOK_DO; }
-"else"              { return TOK_ELSE; }
-"finally"           { return TOK_FINALLY; }
-"for"               { return TOK_FOR; }
-"function"          { return TOK_FUNCTION; }
-"if"                { return TOK_IF; }
-"in"                { return TOK_IN; }
-"instanceof"        { return TOK_INSTANCEOF; }
-"new"               { return TOK_NEW; }
-"return"            { return TOK_RETURN; }
-"switch"            { return TOK_SWITCH; }
-"this"              { return TOK_THIS; }
-"throw"             { return TOK_THROW; }
-"try"               { return TOK_TRY; }
-"typeof"            { return TOK_TYPEOF; }
-"var"               { return TOK_VAR; }
-"void"              { return TOK_VOID; }
-"while"             { return TOK_WHILE; }
-"with"              { return TOK_WITH; }
-
-    /* Reserved words (future) - treat as keywords for error reporting */
-"class"             { return TOK_CLASS; }
-"const"             { return TOK_CONST; }
-"enum"              { return TOK_ENUM; }
-"export"            { return TOK_EXPORT; }
-"extends"           { return TOK_EXTENDS; }
-"import"            { return TOK_IMPORT; }
-"super"             { return TOK_SUPER; }
-
-    /* Literals */
-"null"              { return TOK_NULL; }
-"true"              { yylval.ival = 1; return TOK_TRUE; }
-"false"             { yylval.ival = 0; return TOK_FALSE; }
-
-    /* Identifier - check for Unicode escape continuation */
-{IDENT}             { return scan_ident_maybe_escape(yytext); }
-
-    /* Identifier starting with Unicode escape \uXXXX */
-\\u{HEXDIG}{4}      {
-                        int code_point = parse_hex_escape(yytext + 2, 4);
-                        if (is_ident_start(code_point)) {
-                            return scan_ident_with_escapes(code_point);
-                        }
-                        fprintf(stderr, "Invalid Unicode escape in identifier at line %d\n", yylineno);
+ /* ========== Whitespace & Line Terminators (ES5.1 7.2-7.3) ========== */
+[ \t\f\v]+          { lex_col += yyleng; }
+\xC2\xA0            { lex_col += 1; /* U+00A0 NBSP */ }
+\xEF\xBB\xBF        { /* U+FEFF BOM */ }
+\r\n|\r|\n|\xE2\x80\xA8|\xE2\x80\xA9 {
+                        g_saw_line_terminator = 1;
+                        lex_lineno++;
+                        lex_col = 1;
                     }
 
-    /* Numeric literals */
-0[xX]{HEXDIG}+      { yylval.dval = strtod(yytext, NULL); return TOK_NUM; }
-0[0-7]+             { yylval.dval = (double)strtol(yytext, NULL, 8); return TOK_NUM; }  /* Octal */
-{DIGIT}+{EXPONENT}  { yylval.dval = strtod(yytext, NULL); return TOK_NUM; }
-{DIGIT}+\.{DIGIT}*{EXPONENT}?   { yylval.dval = strtod(yytext, NULL); return TOK_NUM; }
-{DIGIT}*\.{DIGIT}+{EXPONENT}?   { yylval.dval = strtod(yytext, NULL); return TOK_NUM; }
-{DIGIT}+            { yylval.dval = strtod(yytext, NULL); return TOK_NUM; }
+ /* ========== Comments (ES5.1 7.4) ========== */
+"//"                {
+                        lex_col += 2;
+                        js_lex_state = JSTATE_LINE_COMMENT;
+                        BEGIN(LINE_COMMENT);
+                    }
+<LINE_COMMENT>\r\n|\r|\n|\xE2\x80\xA8|\xE2\x80\xA9 {
+                        g_saw_line_terminator = 1;
+                        lex_lineno++;
+                        lex_col = 1;
+                        js_lex_state = JSTATE_INIT;
+                        BEGIN(INITIAL);
+                    }
+<LINE_COMMENT>.     { lex_col++; }
 
-    /* String literals - single quote */
-\'                  { string_ptr = string_buf; BEGIN(STRING_SQ); }
-<STRING_SQ>\'       { yylval.sval = string_finish(); BEGIN(INITIAL); return TOK_STR; }
-<STRING_SQ>\r|\n    { fprintf(stderr, "Error: unterminated string at line %d\n", yylineno); exit(1); }
-<STRING_SQ>\\n      { string_append('\n'); }
-<STRING_SQ>\\r      { string_append('\r'); }
-<STRING_SQ>\\t      { string_append('\t'); }
-<STRING_SQ>\\b      { string_append('\b'); }
-<STRING_SQ>\\f      { string_append('\f'); }
-<STRING_SQ>\\v      { string_append('\v'); }
-<STRING_SQ>\\0      { string_append('\0'); }
-<STRING_SQ>\\\'     { string_append('\''); }
-<STRING_SQ>\\\"     { string_append('"'); }
-<STRING_SQ>\\\\     { string_append('\\'); }
-<STRING_SQ>\\x{HEXDIG}{2}   { string_append(parse_hex_escape(yytext+2, 2)); }
-<STRING_SQ>\\[0-7]{1,3}    { string_append((int)strtol(yytext+1, NULL, 8)); }  /* Octal escape */
-<STRING_SQ>\\u{HEXDIG}{4}   { string_append(parse_hex_escape(yytext+2, 4)); }
-<STRING_SQ>\\\r\n   { yylineno++; /* line continuation */ }
-<STRING_SQ>\\\r     { yylineno++; /* line continuation */ }
-<STRING_SQ>\\\n     { yylineno++; /* line continuation */ }
-<STRING_SQ>\\.      { string_append(yytext[1]); }
-<STRING_SQ>[^\'\\\r\n]+  { string_append_str(yytext); }
+"/*"                {
+                        lex_col += 2;
+                        js_lex_state = JSTATE_BLOCK_COMMENT;
+                        js_state_start_line = lex_lineno;
+                        BEGIN(BLOCK_COMMENT);
+                    }
+<BLOCK_COMMENT>"*/" {
+                        lex_col += 2;
+                        js_lex_state = JSTATE_INIT;
+                        BEGIN(INITIAL);
+                    }
+<BLOCK_COMMENT>\r\n|\r|\n|\xE2\x80\xA8|\xE2\x80\xA9 {
+                        g_saw_line_terminator = 1;
+                        lex_lineno++;
+                        lex_col = 1;
+                    }
+<BLOCK_COMMENT>.    { lex_col++; }
 
-    /* String literals - double quote */
-\"                  { string_ptr = string_buf; BEGIN(STRING_DQ); }
-<STRING_DQ>\"       { yylval.sval = string_finish(); BEGIN(INITIAL); return TOK_STR; }
-<STRING_DQ>\r|\n    { fprintf(stderr, "Error: unterminated string at line %d\n", yylineno); exit(1); }
-<STRING_DQ>\\n      { string_append('\n'); }
-<STRING_DQ>\\r      { string_append('\r'); }
-<STRING_DQ>\\t      { string_append('\t'); }
-<STRING_DQ>\\b      { string_append('\b'); }
-<STRING_DQ>\\f      { string_append('\f'); }
-<STRING_DQ>\\v      { string_append('\v'); }
-<STRING_DQ>\\0      { string_append('\0'); }
-<STRING_DQ>\\\'     { string_append('\''); }
-<STRING_DQ>\\\"     { string_append('"'); }
-<STRING_DQ>\\\\     { string_append('\\'); }
-<STRING_DQ>\\x{HEXDIG}{2}   { string_append(parse_hex_escape(yytext+2, 2)); }
-<STRING_DQ>\\[0-7]{1,3}    { string_append((int)strtol(yytext+1, NULL, 8)); }  /* Octal escape */
-<STRING_DQ>\\u{HEXDIG}{4}   { string_append(parse_hex_escape(yytext+2, 4)); }
-<STRING_DQ>\\\r\n   { yylineno++; /* line continuation */ }
-<STRING_DQ>\\\r     { yylineno++; /* line continuation */ }
-<STRING_DQ>\\\n     { yylineno++; /* line continuation */ }
-<STRING_DQ>\\.      { string_append(yytext[1]); }
-<STRING_DQ>[^\"\\\r\n]+  { string_append_str(yytext); }
+ /* ========== Identifiers & Keywords (ES5.1 7.6) ========== */
+ /* Matched uniformly so `if\u0031` is an identifier and `\u0069f` errors. */
+{IDENT}             {
+                        lex_col += yyleng;
+                        return decode_identifier(yytext);
+                    }
 
-    /* Multi-character operators - longest match first */
-">>>="|">>>="       { return TOK_USHR_ASSIGN; }
-">>>"               { return TOK_USHR; }
-">>="               { return TOK_SHR_ASSIGN; }
-">>"                { return TOK_SHR; }
-"<<="               { return TOK_SHL_ASSIGN; }
-"<<"                { return TOK_SHL; }
-"<="                { return TOK_LE; }
-">="                { return TOK_GE; }
-"==="               { return TOK_EQEQEQ; }
-"!=="               { return TOK_NEQEQ; }
-"=="                { return TOK_EQEQ; }
-"!="                { return TOK_NEQ; }
-"&&"                { return TOK_ANDAND; }
-"||"                { return TOK_OROR; }
-"++"                { return TOK_INC; }
-"--"                { return TOK_DEC; }
-"+="                { return TOK_ADD_ASSIGN; }
-"-="                { return TOK_SUB_ASSIGN; }
-"*="                { return TOK_MUL_ASSIGN; }
+ /* ========== Numeric Literals (ES5.1 7.8.3) ========== */
+0[xX]{HEXDIG}+      {
+                        lex_col += yyleng;
+                        yylval.dval = (double)strtoull(yytext + 2, NULL, 16);
+                        return TOK_NUM;
+                    }
+0[0-7]+             {
+                        lex_col += yyleng;
+                        yylval.dval = (double)strtoull(yytext, NULL, 8);
+                        return TOK_NUM;
+                    }
+0[0-7]*[89]{DIGIT}* {
+                        lex_error("invalid octal numeric literal");
+                        lex_col += yyleng;
+                        return TOK_LEX_ERROR;
+                    }
+(0|[1-9]{DIGIT}*)\.{DIGIT}*{EXPONENT}? {
+                        lex_col += yyleng;
+                        yylval.dval = strtod(yytext, NULL);
+                        return TOK_NUM;
+                    }
+\.{DIGIT}+{EXPONENT}? {
+                        lex_col += yyleng;
+                        yylval.dval = strtod(yytext, NULL);
+                        return TOK_NUM;
+                    }
+(0|[1-9]{DIGIT}*){EXPONENT} {
+                        lex_col += yyleng;
+                        yylval.dval = strtod(yytext, NULL);
+                        return TOK_NUM;
+                    }
+(0|[1-9]{DIGIT}*)   {
+                        lex_col += yyleng;
+                        yylval.dval = strtod(yytext, NULL);
+                        return TOK_NUM;
+                    }
+ /* Reject identifier start immediately after number (ES5.1 7.8.3) */
+{DIGIT}+[A-Za-z_$][A-Za-z0-9_$]* {
+                        lex_error("identifier immediately follows numeric literal");
+                        lex_col += yyleng;
+                        return TOK_LEX_ERROR;
+                    }
+0[0-9]+\.{DIGIT}*   {
+                        lex_error("invalid leading zero in decimal literal");
+                        lex_col += yyleng;
+                        return TOK_LEX_ERROR;
+                    }
+
+ /* ========== String Literals (ES5.1 7.8.4) ========== */
+\'                  {
+                        lex_col++;
+                        sbuf_reset();
+                        js_lex_state = JSTATE_STR_SQ;
+                        js_state_start_line = lex_lineno;
+                        BEGIN(STRING_SQ);
+                    }
+<STRING_SQ>\'       {
+                        lex_col++;
+                        js_lex_state = JSTATE_INIT;
+                        BEGIN(INITIAL);
+                        yylval.sval = sbuf_dup();
+                        return TOK_STR;
+                    }
+<STRING_SQ>\r\n|\r|\n|\xE2\x80\xA8|\xE2\x80\xA9 {
+                        lex_error("unterminated string literal");
+                        lex_lineno++;
+                        lex_col = 1;
+                        js_lex_state = JSTATE_INIT;
+                        BEGIN(INITIAL);
+                        return TOK_LEX_ERROR;
+                    }
+<STRING_SQ>\\n      { lex_col += 2; sbuf_push('\n'); }
+<STRING_SQ>\\r      { lex_col += 2; sbuf_push('\r'); }
+<STRING_SQ>\\t      { lex_col += 2; sbuf_push('\t'); }
+<STRING_SQ>\\b      { lex_col += 2; sbuf_push('\b'); }
+<STRING_SQ>\\f      { lex_col += 2; sbuf_push('\f'); }
+<STRING_SQ>\\v      { lex_col += 2; sbuf_push('\v'); }
+<STRING_SQ>\\0      { lex_col += 2; sbuf_push_utf8(0); }
+<STRING_SQ>\\\'     { lex_col += 2; sbuf_push('\''); }
+<STRING_SQ>\\\"     { lex_col += 2; sbuf_push('"'); }
+<STRING_SQ>\\\\     { lex_col += 2; sbuf_push('\\'); }
+<STRING_SQ>\\x{HEXDIG}{2} {
+                        lex_col += 4;
+                        sbuf_push_utf8((unsigned int)parse_hex(yytext + 2, 2));
+                    }
+<STRING_SQ>\\[0-7]{1,3} {
+                        lex_col += yyleng;
+                        sbuf_push_utf8(
+                            (unsigned int)strtoul(yytext + 1, NULL, 8));
+                    }
+<STRING_SQ>\\u{HEXDIG}{4} {
+                        lex_col += 6;
+                        sbuf_push_utf8((unsigned int)parse_hex(yytext + 2, 4));
+                    }
+<STRING_SQ>\\(\r\n|\r|\n|\xE2\x80\xA8|\xE2\x80\xA9) {
+                        lex_lineno++;
+                        lex_col = 1;
+                    }
+<STRING_SQ>\\.      { lex_col += 2; sbuf_push(yytext[1]); }
+<STRING_SQ>[^\'\\\r\n]+ {
+                        lex_col += yyleng;
+                        sbuf_push_str(yytext);
+                    }
+
+\"                  {
+                        lex_col++;
+                        sbuf_reset();
+                        js_lex_state = JSTATE_STR_DQ;
+                        js_state_start_line = lex_lineno;
+                        BEGIN(STRING_DQ);
+                    }
+<STRING_DQ>\"       {
+                        lex_col++;
+                        js_lex_state = JSTATE_INIT;
+                        BEGIN(INITIAL);
+                        yylval.sval = sbuf_dup();
+                        return TOK_STR;
+                    }
+<STRING_DQ>\r\n|\r|\n|\xE2\x80\xA8|\xE2\x80\xA9 {
+                        lex_error("unterminated string literal");
+                        lex_lineno++;
+                        lex_col = 1;
+                        js_lex_state = JSTATE_INIT;
+                        BEGIN(INITIAL);
+                        return TOK_LEX_ERROR;
+                    }
+<STRING_DQ>\\n      { lex_col += 2; sbuf_push('\n'); }
+<STRING_DQ>\\r      { lex_col += 2; sbuf_push('\r'); }
+<STRING_DQ>\\t      { lex_col += 2; sbuf_push('\t'); }
+<STRING_DQ>\\b      { lex_col += 2; sbuf_push('\b'); }
+<STRING_DQ>\\f      { lex_col += 2; sbuf_push('\f'); }
+<STRING_DQ>\\v      { lex_col += 2; sbuf_push('\v'); }
+<STRING_DQ>\\0      { lex_col += 2; sbuf_push_utf8(0); }
+<STRING_DQ>\\\'     { lex_col += 2; sbuf_push('\''); }
+<STRING_DQ>\\\"     { lex_col += 2; sbuf_push('"'); }
+<STRING_DQ>\\\\     { lex_col += 2; sbuf_push('\\'); }
+<STRING_DQ>\\x{HEXDIG}{2} {
+                        lex_col += 4;
+                        sbuf_push_utf8((unsigned int)parse_hex(yytext + 2, 2));
+                    }
+<STRING_DQ>\\[0-7]{1,3} {
+                        lex_col += yyleng;
+                        sbuf_push_utf8(
+                            (unsigned int)strtoul(yytext + 1, NULL, 8));
+                    }
+<STRING_DQ>\\u{HEXDIG}{4} {
+                        lex_col += 6;
+                        sbuf_push_utf8((unsigned int)parse_hex(yytext + 2, 4));
+                    }
+<STRING_DQ>\\(\r\n|\r|\n|\xE2\x80\xA8|\xE2\x80\xA9) {
+                        lex_lineno++;
+                        lex_col = 1;
+                    }
+<STRING_DQ>\\.      { lex_col += 2; sbuf_push(yytext[1]); }
+<STRING_DQ>[^\"\\\r\n]+ {
+                        lex_col += yyleng;
+                        sbuf_push_str(yytext);
+                    }
+
+ /* ========== Multi-character Punctuators (ES5.1 7.7) ========== */
+">>>="              { lex_col += 4; return TOK_USHR_ASSIGN; }
+">>>"               { lex_col += 3; return TOK_USHR; }
+">>="               { lex_col += 3; return TOK_SHR_ASSIGN; }
+">>"                { lex_col += 2; return TOK_SHR; }
+"<<="               { lex_col += 3; return TOK_SHL_ASSIGN; }
+"<<"                { lex_col += 2; return TOK_SHL; }
+"<="                { lex_col += 2; return TOK_LE; }
+">="                { lex_col += 2; return TOK_GE; }
+"==="               { lex_col += 3; return TOK_EQEQEQ; }
+"!=="               { lex_col += 3; return TOK_NEQEQ; }
+"=="                { lex_col += 2; return TOK_EQEQ; }
+"!="                { lex_col += 2; return TOK_NEQ; }
+"&&"                { lex_col += 2; return TOK_ANDAND; }
+"||"                { lex_col += 2; return TOK_OROR; }
+"++"                { lex_col += 2; return TOK_INC; }
+"--"                { lex_col += 2; return TOK_DEC; }
+"+="                { lex_col += 2; return TOK_ADD_ASSIGN; }
+"-="                { lex_col += 2; return TOK_SUB_ASSIGN; }
+"*="                { lex_col += 2; return TOK_MUL_ASSIGN; }
 "/="                {
-                        /* /= could be start of regex or div-assign */
                         if (g_goal == GOAL_REGEXP) {
-                            /* Put back '=' and scan as regex starting with / */
+                            lex_col += 1;
                             unput('=');
                             return scan_regexp();
                         }
+                        lex_col += 2;
                         return TOK_DIV_ASSIGN;
                     }
-"%="                { return TOK_MOD_ASSIGN; }
-"&="                { return TOK_AND_ASSIGN; }
-"|="                { return TOK_OR_ASSIGN; }
-"^="                { return TOK_XOR_ASSIGN; }
+"%="                { lex_col += 2; return TOK_MOD_ASSIGN; }
+"&="                { lex_col += 2; return TOK_AND_ASSIGN; }
+"|="                { lex_col += 2; return TOK_OR_ASSIGN; }
+"^="                { lex_col += 2; return TOK_XOR_ASSIGN; }
 
-    /* Division or regex - dispatch based on goal */
-    /* NOTE: Comments have separate rules above (longest match wins) */
 "/"                 {
-                        if (g_goal == GOAL_REGEXP) {
+                        lex_col++;
+                        if (g_goal == GOAL_REGEXP)
                             return scan_regexp();
-                        }
                         return '/';
                     }
 
-    /* Single-character punctuators */
-"{"                 { return '{'; }
-"}"                 { return '}'; }
-"("                 { return '('; }
-")"                 { return ')'; }
-"["                 { return '['; }
-"]"                 { return ']'; }
-";"                 { return ';'; }
-","                 { return ','; }
-"."                 { return '.'; }
-":"                 { return ':'; }
-"?"                 { return '?'; }
-"+"                 { return '+'; }
-"-"                 { return '-'; }
-"*"                 { return '*'; }
-"%"                 { return '%'; }
-"<"                 { return '<'; }
-">"                 { return '>'; }
-"="                 { return '='; }
-"!"                 { return '!'; }
-"~"                 { return '~'; }
-"&"                 { return '&'; }
-"|"                 { return '|'; }
-"^"                 { return '^'; }
+[{}()\[\];,.:?+\-*%<>=!~&|^] {
+                        lex_col++;
+                        return (unsigned char)yytext[0];
+                    }
 
-    /* Catch-all for unexpected characters */
-.                   { fprintf(stderr, "Unexpected character '%c' at line %d\n", yytext[0], yylineno); }
+.                   {
+                        lex_error("unexpected character");
+                        lex_col++;
+                        return TOK_LEX_ERROR;
+                    }
 
 %%
 
-int yywrap(void) { return 1; }
-
-/* String buffer helpers */
-static void string_append(char c)
-{
-    if (string_ptr < string_buf + sizeof(string_buf) - 1) {
-        *string_ptr++ = c;
+int yywrap(void) {
+    if (js_lex_state == JSTATE_BLOCK_COMMENT) {
+        lex_errors++;
+        fprintf(stderr, "%s:%d:1: error: unterminated block comment at EOF\n",
+                lex_filename, js_state_start_line);
+    } else if (js_lex_state == JSTATE_STR_SQ ||
+               js_lex_state == JSTATE_STR_DQ) {
+        lex_errors++;
+        fprintf(stderr, "%s:%d:1: error: unterminated string literal at EOF\n",
+                lex_filename, js_state_start_line);
     }
+    return 1;
 }
 
-static void string_append_str(const char *s)
-{
-    while (*s && string_ptr < string_buf + sizeof(string_buf) - 1) {
-        *string_ptr++ = *s++;
-    }
-}
-
-static char *string_finish(void)
-{
-    *string_ptr = '\0';
-    return strdup(string_buf);
-}
-
-/* Parse hex escape (\xNN or \uNNNN) */
-static int parse_hex_escape(const char *s, int len)
-{
+static int parse_hex(const char *s, int len) {
     int val = 0;
     for (int i = 0; i < len; i++) {
         val *= 16;
@@ -302,241 +430,250 @@ static int parse_hex_escape(const char *s, int len)
     return val;
 }
 
-/* Helper: check if character is valid identifier start */
-static int is_ident_start(int c)
-{
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
+static int lookup_keyword(const char *s) {
+    static const struct { const char *word; int tok; } kws[] = {
+        {"break", TOK_BREAK}, {"case", TOK_CASE}, {"catch", TOK_CATCH},
+        {"class", TOK_CLASS}, {"const", TOK_CONST}, {"continue", TOK_CONTINUE},
+        {"debugger", TOK_DEBUGGER}, {"default", TOK_DEFAULT},
+        {"delete", TOK_DELETE}, {"do", TOK_DO}, {"else", TOK_ELSE},
+        {"enum", TOK_ENUM}, {"export", TOK_EXPORT}, {"extends", TOK_EXTENDS},
+        {"false", TOK_FALSE}, {"finally", TOK_FINALLY}, {"for", TOK_FOR},
+        {"function", TOK_FUNCTION}, {"if", TOK_IF}, {"import", TOK_IMPORT},
+        {"in", TOK_IN}, {"instanceof", TOK_INSTANCEOF}, {"new", TOK_NEW},
+        {"null", TOK_NULL}, {"return", TOK_RETURN}, {"super", TOK_SUPER},
+        {"switch", TOK_SWITCH}, {"this", TOK_THIS}, {"throw", TOK_THROW},
+        {"true", TOK_TRUE}, {"try", TOK_TRY}, {"typeof", TOK_TYPEOF},
+        {"var", TOK_VAR}, {"void", TOK_VOID}, {"while", TOK_WHILE},
+        {"with", TOK_WITH}, {NULL, 0}
+    };
+    for (int i = 0; kws[i].word; i++) {
+        if (strcmp(s, kws[i].word) == 0)
+            return kws[i].tok;
+    }
+    return 0;
 }
 
-/* Helper: check if character is valid identifier continue */
-static int is_ident_continue(int c)
-{
-    return is_ident_start(c) || (c >= '0' && c <= '9');
+static bool is_ident_start_cp(unsigned int cp) {
+    return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') ||
+           cp == '_' || cp == '$' || cp >= 0x80u;
 }
 
-/* Helper: check if character is hex digit */
-static int is_hex_digit(int c)
-{
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+static bool is_ident_part_cp(unsigned int cp) {
+    return is_ident_start_cp(cp) || (cp >= '0' && cp <= '9');
 }
 
 /*
- * Continue scanning identifier with possible Unicode escapes
- * The string buffer should already be initialized with any prefix
+ * Decode \uXXXX escapes in an identifier and enforce ES5.1 7.6:
+ * - Escaped code points must satisfy IdentifierStart / IdentifierPart
+ * - An identifier containing escapes cannot decode to a ReservedWord.
  */
-static void scan_ident_continuation(void)
-{
-    int c;
+static int decode_identifier(const char *raw) {
+    bool has_escape = (strchr(raw, '\\') != NULL);
+    if (!has_escape) {
+        int kw = lookup_keyword(raw);
+        if (kw != 0) {
+            if (kw == TOK_TRUE) yylval.ival = 1;
+            else if (kw == TOK_FALSE) yylval.ival = 0;
+            return kw;
+        }
+        yylval.sval = strdup(raw);
+        return TOK_IDENT;
+    }
 
-    while (1) {
-        c = input();
-        if (c == EOF) break;
-
-        if (c == '\\') {
-            /* Could be \uXXXX escape */
-            int c2 = input();
-            if (c2 == 'u') {
-                /* Read 4 hex digits */
-                char hex[5] = {0};
-                int valid = 1;
-                for (int i = 0; i < 4; i++) {
-                    hex[i] = input();
-                    if (!is_hex_digit(hex[i])) {
-                        valid = 0;
-                        break;
-                    }
-                }
-                if (valid) {
-                    int code_point = parse_hex_escape(hex, 4);
-                    /* Check if valid identifier continue */
-                    if (is_ident_continue(code_point)) {
-                        string_append(code_point);
-                        continue;
-                    }
-                }
-                /* Invalid escape - put back what we read and stop */
-                for (int i = 3; i >= 0; i--) if (hex[i]) unput(hex[i]);
-                unput(c2);
-                unput(c);
-                break;
-            } else {
-                /* Not \u - put back and stop */
-                unput(c2);
-                unput(c);
-                break;
+    sbuf_reset();
+    bool first = true;
+    for (size_t i = 0; raw[i]; ) {
+        if (raw[i] == '\\' && raw[i + 1] == 'u') {
+            unsigned int cp = (unsigned int)parse_hex(raw + i + 2, 4);
+            if (first ? !is_ident_start_cp(cp) : !is_ident_part_cp(cp)) {
+                lex_error("invalid Unicode escape in identifier");
+                return TOK_LEX_ERROR;
             }
-        } else if (is_ident_continue(c)) {
-            string_append(c);
+            sbuf_push_utf8(cp);
+            i += 6;
         } else {
-            /* End of identifier - put back */
-            unput(c);
-            break;
+            sbuf_push(raw[i]);
+            i++;
         }
+        first = false;
     }
-}
 
-/*
- * Hand-coded identifier scanner with Unicode escape support
- * Called when we see \u at the start of an identifier
- * first_char is the already-decoded first character (from \uXXXX)
- */
-static int scan_ident_with_escapes(int first_char)
-{
-    string_ptr = string_buf;
-    string_append(first_char);
-    scan_ident_continuation();
-    yylval.sval = string_finish();
+    if (lookup_keyword(sbuf) != 0) {
+        lex_error("keyword cannot contain Unicode escape sequences");
+        return TOK_LEX_ERROR;
+    }
+    yylval.sval = sbuf_dup();
     return TOK_IDENT;
 }
 
-/*
- * Check if identifier continues with escape and scan if so
- * prefix is the already-matched identifier text
- */
-static int scan_ident_maybe_escape(const char *prefix)
-{
-    int c = input();
-
-    if (c == '\\') {
-        /* Might be \uXXXX - peek at next char */
-        int c2 = input();
-        if (c2 == 'u') {
-            /* Could be Unicode escape - put back and let continuation handle it */
-            unput(c2);
-            unput(c);
-            /* Copy prefix to buffer and continue scanning */
-            string_ptr = string_buf;
-            string_append_str(prefix);
-            scan_ident_continuation();
-            yylval.sval = string_finish();
-            return TOK_IDENT;
-        }
-        /* Not \u - put back both */
-        unput(c2);
-        unput(c);
-    } else if (c != EOF) {
-        unput(c);
-    }
-
-    /* No escape follows - return prefix as-is */
-    yylval.sval = strdup(prefix);
-    return TOK_IDENT;
-}
-
-/*
- * Hand-coded regex scanner
- * Called when g_goal == GOAL_REGEXP and we see /
- */
-static int scan_regexp(void)
-{
+/* Hand-coded RegularExpressionLiteral scanner (ES5.1 7.8.5). */
+static int scan_regexp(void) {
     int c;
-    int in_class = 0;
+    bool in_class = false;
+    bool closed = false;
 
-    string_ptr = string_buf;
-
-    while ((c = input()) != EOF) {
+    sbuf_reset();
+    while ((c = input()) != EOF && c != 0) {
+        lex_col++;
         if (c == '\\') {
-            /* Escape sequence - take next char literally */
-            string_append(c);
+            sbuf_push('\\');
             c = input();
-            if (c == EOF || c == '\n' || c == '\r') {
-                fprintf(stderr, "Error: unterminated regexp at line %d\n", yylineno);
-                exit(1);
+            if (c == EOF || c == 0 || c == '\n' || c == '\r') {
+                lex_error("unterminated regular expression literal");
+                return TOK_LEX_ERROR;
             }
-            string_append(c);
+            lex_col++;
+            sbuf_push((char)c);
         } else if (c == '[') {
-            /* Start character class */
-            in_class = 1;
-            string_append(c);
+            in_class = true;
+            sbuf_push('[');
         } else if (c == ']' && in_class) {
-            /* End character class */
-            in_class = 0;
-            string_append(c);
+            in_class = false;
+            sbuf_push(']');
         } else if (c == '/' && !in_class) {
-            /* End of pattern */
+            closed = true;
             break;
         } else if (c == '\n' || c == '\r') {
-            fprintf(stderr, "Error: unterminated regexp at line %d\n", yylineno);
-            exit(1);
+            lex_error("unterminated regular expression literal");
+            return TOK_LEX_ERROR;
         } else {
-            string_append(c);
+            sbuf_push((char)c);
         }
     }
 
-    char *pattern = string_finish();
+    if (!closed) {
+        lex_error("unterminated regular expression literal at EOF");
+        return TOK_LEX_ERROR;
+    }
+    char *pattern = sbuf_dup();
 
-    /* Scan and validate flags (ES5.1: g, i, m only, no duplicates) */
-    string_ptr = string_buf;
-    int has_g = 0, has_i = 0, has_m = 0;
-
-    while ((c = input()) != EOF) {
-        if (c == 'g') {
-            if (has_g) {
-                fprintf(stderr, "Error: duplicate 'g' flag in regexp at line %d\n", yylineno);
-                exit(1);
+    /* Scan flags: ES5.1 permits g, i, m with no duplicates. */
+    sbuf_reset();
+    bool has_g = false, has_i = false, has_m = false;
+    while ((c = input()) != EOF && c != 0) {
+        if (c == 'g' || c == 'i' || c == 'm') {
+            lex_col++;
+            if ((c == 'g' && has_g) || (c == 'i' && has_i) ||
+                (c == 'm' && has_m)) {
+                free(pattern);
+                lex_error("duplicate regular expression flag");
+                return TOK_LEX_ERROR;
             }
-            has_g = 1;
-            string_append(c);
-        } else if (c == 'i') {
-            if (has_i) {
-                fprintf(stderr, "Error: duplicate 'i' flag in regexp at line %d\n", yylineno);
-                exit(1);
-            }
-            has_i = 1;
-            string_append(c);
-        } else if (c == 'm') {
-            if (has_m) {
-                fprintf(stderr, "Error: duplicate 'm' flag in regexp at line %d\n", yylineno);
-                exit(1);
-            }
-            has_m = 1;
-            string_append(c);
-        } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-            fprintf(stderr, "Error: invalid regexp flag '%c' at line %d\n", c, yylineno);
-            exit(1);
+            if (c == 'g') has_g = true;
+            if (c == 'i') has_i = true;
+            if (c == 'm') has_m = true;
+            sbuf_push((char)c);
+        } else if (isalnum(c) || c == '_' || c == '$') {
+            free(pattern);
+            lex_error("invalid regular expression flag");
+            return TOK_LEX_ERROR;
         } else {
-            /* Put back the non-flag character */
             unput(c);
             break;
         }
     }
 
-    char *flags = string_finish();
-
     yylval.regexp.pattern = pattern;
-    yylval.regexp.flags = flags;
+    yylval.regexp.flags = sbuf_dup();
     return TOK_REGEXP;
 }
 
-/* Parser entry point and AST root */
-extern int yyparse(void);
-extern AstNode *parse_result;
-int print_ast = 0;
+#undef yylex
+extern int yylex(void);
 
-int main(int argc, char **argv)
-{
-    /* Check for -ast flag */
+static const char *token_name(int tok) {
+    switch (tok) {
+    case TOK_NUM:       return "NUM";
+    case TOK_STR:       return "STR";
+    case TOK_IDENT:     return "IDENT";
+    case TOK_REGEXP:    return "REGEXP";
+    case TOK_TRUE:      return "TRUE";
+    case TOK_FALSE:     return "FALSE";
+    case TOK_NULL:      return "NULL";
+    case TOK_THIS:      return "THIS";
+    case TOK_LEX_ERROR: return "LEX_ERROR";
+    default:
+        if (tok >= 32 && tok < 127)
+            return "PUNCT";
+        return "KEYWORD/OP";
+    }
+}
+
+static void print_usage(const char *prog) {
+    fprintf(stderr,
+            "Usage: %s [--ast | --dot | --tokens | --help] [file]\n", prog);
+}
+
+int main(int argc, char **argv) {
+    bool dump_ast = getenv("PRINT_AST") != NULL;
+    bool dump_dot = false;
+    bool dump_tokens = false;
+    const char *input_path = NULL;
+
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-ast") == 0) {
-            print_ast = 1;
+        if (strcmp(argv[i], "--ast") == 0 || strcmp(argv[i], "-ast") == 0) {
+            dump_ast = true;
+        } else if (strcmp(argv[i], "--dot") == 0) {
+            dump_dot = true;
+        } else if (strcmp(argv[i], "--tokens") == 0) {
+            dump_tokens = true;
+        } else if (strcmp(argv[i], "--help") == 0 ||
+                   strcmp(argv[i], "-h") == 0) {
+            print_usage(argv[0]);
+            return 0;
+        } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
+            fprintf(stderr, "Unknown option: %s\n", argv[i]);
+            print_usage(argv[0]);
+            return 2;
+        } else if (!input_path) {
+            input_path = argv[i];
+        } else {
+            fprintf(stderr, "Unexpected argument: %s\n", argv[i]);
+            print_usage(argv[0]);
+            return 2;
         }
     }
 
-    /* Also check environment variable */
-    if (getenv("PRINT_AST")) {
-        print_ast = 1;
+    FILE *fp = NULL;
+    if (input_path && strcmp(input_path, "-") != 0) {
+        fp = fopen(input_path, "r");
+        if (!fp) {
+            perror(input_path);
+            return 1;
+        }
+        yyin = fp;
+        lex_filename = input_path;
+    }
+
+    if (dump_tokens) {
+        int tok;
+        while ((tok = yylex()) != 0) {
+            printf("%d:%d\t%s\n", lex_lineno, lex_col, token_name(tok));
+            if (tok == TOK_IDENT || tok == TOK_STR) {
+                free(yylval.sval);
+            } else if (tok == TOK_REGEXP) {
+                free(yylval.regexp.pattern);
+                free(yylval.regexp.flags);
+            }
+        }
+        sbuf_free();
+        if (fp)
+            fclose(fp);
+        return lex_errors ? 1 : 0;
     }
 
     int result = yyparse();
-
-    if (result == 0 && parse_result) {
-        if (print_ast) {
+    int failed = (result != 0 || lex_errors > 0 || parse_errors > 0);
+    if (!failed && parse_result != NULL) {
+        if (dump_ast)
             ast_print(parse_result, 0);
-        }
-        printf("Parse successful.\n");
-    } else {
-        printf("Parse failed.\n");
+        if (dump_dot)
+            ast_print_dot(parse_result, stdout);
     }
 
-    return result;
+    ast_free(parse_result);
+    sbuf_free();
+    if (fp)
+        fclose(fp);
+    return failed ? 1 : 0;
 }
