@@ -14,7 +14,7 @@
 static AstNode *alloc_node(AstKind kind) {
     AstNode *n = (AstNode *)calloc(1, sizeof(AstNode));
     n->kind = kind;
-    n->lineno = yylineno;
+    n->lineno = lex_lineno;
     return n;
 }
 

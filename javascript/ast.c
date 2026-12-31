@@ -8,7 +8,7 @@
 #include "ast.h"
 
 /* Line number tracking from lexer */
-extern int yylineno;
+extern int lex_lineno;
 
 /* Allocate a new AST node */
 static AstNode *alloc_node(AstKind kind)
@@ -19,7 +19,7 @@ static AstNode *alloc_node(AstKind kind)
         exit(1);
     }
     node->kind = kind;
-    node->lineno = yylineno;
+    node->lineno = lex_lineno;
     return node;
 }
 

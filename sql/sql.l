@@ -15,7 +15,7 @@
 
 extern int yyparse(void);
 
-int yylineno = 1;
+int lex_lineno = 1;
 
 /* String buffer for literals */
 static char string_buf[65536];
@@ -431,8 +431,6 @@ static int check_keyword_or_ident(const char *text) {
 
 %}
 
-%option noinput nounput
-
 %x STRING_LIT DELIM_IDENT SINGLE_COMMENT BLOCK_COMMENT
 
 DIGIT       [0-9]
@@ -445,17 +443,17 @@ IDENT_CHAR  [A-Za-z0-9_]
  /* ========== Whitespace and Newlines ========== */
 
 [ \t\r\f]+      { /* Skip whitespace */ }
-\n              { yylineno++; }
+\n              { lex_lineno++; }
 
  /* ========== Comments ========== */
 
 "--"            { BEGIN(SINGLE_COMMENT); }
 <SINGLE_COMMENT>[^\n]*  { /* Consume comment */ }
-<SINGLE_COMMENT>\n      { yylineno++; BEGIN(INITIAL); }
+<SINGLE_COMMENT>\n      { lex_lineno++; BEGIN(INITIAL); }
 
 "/*"            { BEGIN(BLOCK_COMMENT); }
 <BLOCK_COMMENT>"*/"     { BEGIN(INITIAL); }
-<BLOCK_COMMENT>\n       { yylineno++; }
+<BLOCK_COMMENT>\n       { lex_lineno++; }
 <BLOCK_COMMENT>.        { /* Consume */ }
 
  /* ========== Multi-character Operators ========== */
@@ -494,7 +492,7 @@ IDENT_CHAR  [A-Za-z0-9_]
 \'              { string_buf_ptr = string_buf; BEGIN(STRING_LIT); }
 <STRING_LIT>\'\'  { *string_buf_ptr++ = '\''; }
 <STRING_LIT>\'    { *string_buf_ptr = '\0'; yylval.sval = strdup(string_buf); BEGIN(INITIAL); return STRING_LITERAL; }
-<STRING_LIT>\n    { *string_buf_ptr++ = '\n'; yylineno++; }
+<STRING_LIT>\n    { *string_buf_ptr++ = '\n'; lex_lineno++; }
 <STRING_LIT>.     { *string_buf_ptr++ = yytext[0]; }
 
  /* ========== Delimited Identifiers (double-quoted) ========== */
@@ -502,7 +500,7 @@ IDENT_CHAR  [A-Za-z0-9_]
 \"              { string_buf_ptr = string_buf; BEGIN(DELIM_IDENT); }
 <DELIM_IDENT>\"\" { *string_buf_ptr++ = '"'; }
 <DELIM_IDENT>\"   { *string_buf_ptr = '\0'; yylval.sval = strdup(string_buf); BEGIN(INITIAL); return DELIMITED_IDENTIFIER; }
-<DELIM_IDENT>\n   { *string_buf_ptr++ = '\n'; yylineno++; }
+<DELIM_IDENT>\n   { *string_buf_ptr++ = '\n'; lex_lineno++; }
 <DELIM_IDENT>.    { *string_buf_ptr++ = yytext[0]; }
 
  /* ========== National String Literals ========== */
@@ -530,7 +528,7 @@ IDENT_CHAR  [A-Za-z0-9_]
 
  /* ========== Error handling ========== */
 
-.               { fprintf(stderr, "Error: unexpected character '%c' on line %d\n", yytext[0], yylineno); }
+.               { fprintf(stderr, "Error: unexpected character '%c' on line %d\n", yytext[0], lex_lineno); }
 
 %%
 
@@ -540,12 +538,12 @@ int yywrap(void) {
 
 /* Main function - embedded in lexer */
 extern AstNode *parsed_ast;
-#ifdef YYDEBUG
+#if defined(YYDEBUG) && YYDEBUG
 extern int yydebug;
 #endif
 
 int main(int argc, char **argv) {
-#ifdef YYDEBUG
+#if defined(YYDEBUG) && YYDEBUG
     if (getenv("YYDEBUG") != NULL) {
         yydebug = 1;
     }

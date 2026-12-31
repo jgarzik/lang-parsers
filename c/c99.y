@@ -20,7 +20,7 @@
 #include "ast.h"
 
 extern int yylex(void);
-extern int yylineno;
+extern int lex_lineno;
 
 void yyerror(const char *s);
 
@@ -909,5 +909,5 @@ constant
 %%
 
 void yyerror(const char *s) {
-    fprintf(stderr, "Parse error at line %d: %s\n", yylineno, s);
+    fprintf(stderr, "Parse error at line %d: %s\n", lex_lineno, s);
 }

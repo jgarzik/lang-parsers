@@ -11,7 +11,7 @@
 /* Parser functions */
 int yylex(void);
 void yyerror(const char *msg);
-extern int yylineno;
+extern int lex_lineno;
 
 /* Goal state management */
 void set_goal_regexp(void);
@@ -889,5 +889,5 @@ property_name
 
 void yyerror(const char *msg)
 {
-    fprintf(stderr, "Parse error at line %d: %s\n", yylineno, msg);
+    fprintf(stderr, "Parse error at line %d: %s\n", lex_lineno, msg);
 }

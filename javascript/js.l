@@ -16,7 +16,7 @@
 #define yylex yylex_raw
 
 /* Line number tracking - POSIX lex doesn't provide this */
-int yylineno = 1;
+int lex_lineno = 1;
 
 /* Goal state for regex vs division - defined in js_shim.c */
 typedef enum { GOAL_DIV, GOAL_REGEXP } LexGoal;
@@ -63,26 +63,26 @@ EXPONENT    [eE][+-]?{DIGIT}+
 
     /* Whitespace - track line terminators */
 [ \t\f\v]+          { /* skip horizontal whitespace */ }
-\r\n                { g_saw_line_terminator = 1; yylineno++; }
-\r                  { g_saw_line_terminator = 1; yylineno++; }
-\n                  { g_saw_line_terminator = 1; yylineno++; }
+\r\n                { g_saw_line_terminator = 1; lex_lineno++; }
+\r                  { g_saw_line_terminator = 1; lex_lineno++; }
+\n                  { g_saw_line_terminator = 1; lex_lineno++; }
 
     /* Single-line comment - use start condition */
 "//"                { BEGIN(LINE_COMMENT); }
-<LINE_COMMENT>\r\n  { g_saw_line_terminator = 1; yylineno++; BEGIN(INITIAL); }
-<LINE_COMMENT>\r    { g_saw_line_terminator = 1; yylineno++; BEGIN(INITIAL); }
-<LINE_COMMENT>\n    { g_saw_line_terminator = 1; yylineno++; BEGIN(INITIAL); }
+<LINE_COMMENT>\r\n  { g_saw_line_terminator = 1; lex_lineno++; BEGIN(INITIAL); }
+<LINE_COMMENT>\r    { g_saw_line_terminator = 1; lex_lineno++; BEGIN(INITIAL); }
+<LINE_COMMENT>\n    { g_saw_line_terminator = 1; lex_lineno++; BEGIN(INITIAL); }
 <LINE_COMMENT>.     { /* skip comment content */ }
 <LINE_COMMENT><<EOF>> { BEGIN(INITIAL); }
 
     /* Block comment - use start condition */
 "/*"                { BEGIN(BLOCK_COMMENT); }
 <BLOCK_COMMENT>"*/" { BEGIN(INITIAL); }
-<BLOCK_COMMENT>\r\n { g_saw_line_terminator = 1; yylineno++; }
-<BLOCK_COMMENT>\r   { g_saw_line_terminator = 1; yylineno++; }
-<BLOCK_COMMENT>\n   { g_saw_line_terminator = 1; yylineno++; }
+<BLOCK_COMMENT>\r\n { g_saw_line_terminator = 1; lex_lineno++; }
+<BLOCK_COMMENT>\r   { g_saw_line_terminator = 1; lex_lineno++; }
+<BLOCK_COMMENT>\n   { g_saw_line_terminator = 1; lex_lineno++; }
 <BLOCK_COMMENT>.    { /* skip comment content */ }
-<BLOCK_COMMENT><<EOF>> { fprintf(stderr, "Error: unterminated block comment at line %d\n", yylineno); exit(1); }
+<BLOCK_COMMENT><<EOF>> { fprintf(stderr, "Error: unterminated block comment at line %d\n", lex_lineno); exit(1); }
 
     /* Keywords - ES5.1 */
 "break"             { return TOK_BREAK; }
@@ -135,7 +135,7 @@ EXPONENT    [eE][+-]?{DIGIT}+
                         if (is_ident_start(code_point)) {
                             return scan_ident_with_escapes(code_point);
                         }
-                        fprintf(stderr, "Invalid Unicode escape in identifier at line %d\n", yylineno);
+                        fprintf(stderr, "Invalid Unicode escape in identifier at line %d\n", lex_lineno);
                     }
 
     /* Numeric literals */
@@ -149,7 +149,7 @@ EXPONENT    [eE][+-]?{DIGIT}+
     /* String literals - single quote */
 \'                  { string_ptr = string_buf; BEGIN(STRING_SQ); }
 <STRING_SQ>\'       { yylval.sval = string_finish(); BEGIN(INITIAL); return TOK_STR; }
-<STRING_SQ>\r|\n    { fprintf(stderr, "Error: unterminated string at line %d\n", yylineno); exit(1); }
+<STRING_SQ>\r|\n    { fprintf(stderr, "Error: unterminated string at line %d\n", lex_lineno); exit(1); }
 <STRING_SQ>\\n      { string_append('\n'); }
 <STRING_SQ>\\r      { string_append('\r'); }
 <STRING_SQ>\\t      { string_append('\t'); }
@@ -163,16 +163,16 @@ EXPONENT    [eE][+-]?{DIGIT}+
 <STRING_SQ>\\x{HEXDIG}{2}   { string_append(parse_hex_escape(yytext+2, 2)); }
 <STRING_SQ>\\[0-7]{1,3}    { string_append((int)strtol(yytext+1, NULL, 8)); }  /* Octal escape */
 <STRING_SQ>\\u{HEXDIG}{4}   { string_append(parse_hex_escape(yytext+2, 4)); }
-<STRING_SQ>\\\r\n   { yylineno++; /* line continuation */ }
-<STRING_SQ>\\\r     { yylineno++; /* line continuation */ }
-<STRING_SQ>\\\n     { yylineno++; /* line continuation */ }
+<STRING_SQ>\\\r\n   { lex_lineno++; /* line continuation */ }
+<STRING_SQ>\\\r     { lex_lineno++; /* line continuation */ }
+<STRING_SQ>\\\n     { lex_lineno++; /* line continuation */ }
 <STRING_SQ>\\.      { string_append(yytext[1]); }
 <STRING_SQ>[^\'\\\r\n]+  { string_append_str(yytext); }
 
     /* String literals - double quote */
 \"                  { string_ptr = string_buf; BEGIN(STRING_DQ); }
 <STRING_DQ>\"       { yylval.sval = string_finish(); BEGIN(INITIAL); return TOK_STR; }
-<STRING_DQ>\r|\n    { fprintf(stderr, "Error: unterminated string at line %d\n", yylineno); exit(1); }
+<STRING_DQ>\r|\n    { fprintf(stderr, "Error: unterminated string at line %d\n", lex_lineno); exit(1); }
 <STRING_DQ>\\n      { string_append('\n'); }
 <STRING_DQ>\\r      { string_append('\r'); }
 <STRING_DQ>\\t      { string_append('\t'); }
@@ -186,9 +186,9 @@ EXPONENT    [eE][+-]?{DIGIT}+
 <STRING_DQ>\\x{HEXDIG}{2}   { string_append(parse_hex_escape(yytext+2, 2)); }
 <STRING_DQ>\\[0-7]{1,3}    { string_append((int)strtol(yytext+1, NULL, 8)); }  /* Octal escape */
 <STRING_DQ>\\u{HEXDIG}{4}   { string_append(parse_hex_escape(yytext+2, 4)); }
-<STRING_DQ>\\\r\n   { yylineno++; /* line continuation */ }
-<STRING_DQ>\\\r     { yylineno++; /* line continuation */ }
-<STRING_DQ>\\\n     { yylineno++; /* line continuation */ }
+<STRING_DQ>\\\r\n   { lex_lineno++; /* line continuation */ }
+<STRING_DQ>\\\r     { lex_lineno++; /* line continuation */ }
+<STRING_DQ>\\\n     { lex_lineno++; /* line continuation */ }
 <STRING_DQ>\\.      { string_append(yytext[1]); }
 <STRING_DQ>[^\"\\\r\n]+  { string_append_str(yytext); }
 
@@ -261,7 +261,7 @@ EXPONENT    [eE][+-]?{DIGIT}+
 "^"                 { return '^'; }
 
     /* Catch-all for unexpected characters */
-.                   { fprintf(stderr, "Unexpected character '%c' at line %d\n", yytext[0], yylineno); }
+.                   { fprintf(stderr, "Unexpected character '%c' at line %d\n", yytext[0], lex_lineno); }
 
 %%
 
@@ -440,7 +440,7 @@ static int scan_regexp(void)
             string_append(c);
             c = input();
             if (c == EOF || c == '\n' || c == '\r') {
-                fprintf(stderr, "Error: unterminated regexp at line %d\n", yylineno);
+                fprintf(stderr, "Error: unterminated regexp at line %d\n", lex_lineno);
                 exit(1);
             }
             string_append(c);
@@ -456,7 +456,7 @@ static int scan_regexp(void)
             /* End of pattern */
             break;
         } else if (c == '\n' || c == '\r') {
-            fprintf(stderr, "Error: unterminated regexp at line %d\n", yylineno);
+            fprintf(stderr, "Error: unterminated regexp at line %d\n", lex_lineno);
             exit(1);
         } else {
             string_append(c);
@@ -472,27 +472,27 @@ static int scan_regexp(void)
     while ((c = input()) != EOF) {
         if (c == 'g') {
             if (has_g) {
-                fprintf(stderr, "Error: duplicate 'g' flag in regexp at line %d\n", yylineno);
+                fprintf(stderr, "Error: duplicate 'g' flag in regexp at line %d\n", lex_lineno);
                 exit(1);
             }
             has_g = 1;
             string_append(c);
         } else if (c == 'i') {
             if (has_i) {
-                fprintf(stderr, "Error: duplicate 'i' flag in regexp at line %d\n", yylineno);
+                fprintf(stderr, "Error: duplicate 'i' flag in regexp at line %d\n", lex_lineno);
                 exit(1);
             }
             has_i = 1;
             string_append(c);
         } else if (c == 'm') {
             if (has_m) {
-                fprintf(stderr, "Error: duplicate 'm' flag in regexp at line %d\n", yylineno);
+                fprintf(stderr, "Error: duplicate 'm' flag in regexp at line %d\n", lex_lineno);
                 exit(1);
             }
             has_m = 1;
             string_append(c);
         } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-            fprintf(stderr, "Error: invalid regexp flag '%c' at line %d\n", c, yylineno);
+            fprintf(stderr, "Error: invalid regexp flag '%c' at line %d\n", c, lex_lineno);
             exit(1);
         } else {
             /* Put back the non-flag character */

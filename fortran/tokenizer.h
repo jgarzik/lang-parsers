@@ -205,7 +205,7 @@ typedef struct {
 } TokenizerState;
 
 /* ========== Global State ========== */
-extern int yylineno;
+extern int lex_lineno;
 
 /* ========== Public API ========== */
 

@@ -21,7 +21,7 @@
 extern int yyparse(void);
 
 /* ========== Line Tracking ========== */
-int yylineno = 1;
+int lex_lineno = 1;
 
 /* ========== String Buffer ========== */
 static char string_buf[4096];
@@ -149,9 +149,6 @@ FLOATSUFFIX     [fFlL]
 
 /* ========== Start Conditions ========== */
 %x STRING_LIT CHAR_LIT BLOCK_COMMENT
-
-/* ========== Options ========== */
-%option noinput nounput
 
 %%
 
@@ -289,8 +286,8 @@ L?\"            { string_buf_ptr = string_buf; BEGIN(STRING_LIT); }
 <STRING_LIT>\\U{HEXDIGIT}{8} {
                     string_buf_ptr = encode_utf8(string_buf_ptr, parse_ucn(yytext));
                 }
-<STRING_LIT>\\\n { yylineno++; /* Line continuation */ }
-<STRING_LIT>\n  { yylineno++; fprintf(stderr, "Error: newline in string at line %d\n", yylineno); }
+<STRING_LIT>\\\n { lex_lineno++; /* Line continuation */ }
+<STRING_LIT>\n  { lex_lineno++; fprintf(stderr, "Error: newline in string at line %d\n", lex_lineno); }
 <STRING_LIT>.   { *string_buf_ptr++ = yytext[0]; }
 
  /* ========== Character Literals ========== */
@@ -335,7 +332,7 @@ L?\'            { string_buf_ptr = string_buf; BEGIN(CHAR_LIT); }
                     strcpy(string_buf_ptr, yytext);
                     string_buf_ptr += strlen(yytext);
                 }
-<CHAR_LIT>\n    { yylineno++; fprintf(stderr, "Error: newline in character constant at line %d\n", yylineno); }
+<CHAR_LIT>\n    { lex_lineno++; fprintf(stderr, "Error: newline in character constant at line %d\n", lex_lineno); }
 <CHAR_LIT>.     { *string_buf_ptr++ = yytext[0]; }
 
  /* ========== Comments ========== */
@@ -345,15 +342,15 @@ L?\'            { string_buf_ptr = string_buf; BEGIN(CHAR_LIT); }
  /* C style block comment */
 "/*"            { BEGIN(BLOCK_COMMENT); }
 <BLOCK_COMMENT>"*/" { BEGIN(INITIAL); }
-<BLOCK_COMMENT>\n   { yylineno++; }
+<BLOCK_COMMENT>\n   { lex_lineno++; }
 <BLOCK_COMMENT>.    { /* Skip */ }
 
  /* ========== Whitespace ========== */
 [ \t\f\v]+      { /* Skip whitespace */ }
-\n              { yylineno++; }
+\n              { lex_lineno++; }
 
  /* ========== Default - Unrecognized Character ========== */
-.               { fprintf(stderr, "Unrecognized character: '%c' at line %d\n", yytext[0], yylineno); }
+.               { fprintf(stderr, "Unrecognized character: '%c' at line %d\n", yytext[0], lex_lineno); }
 
 %%
 

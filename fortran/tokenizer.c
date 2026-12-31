@@ -19,8 +19,8 @@ extern int yyparse(void);
 
 /* ========== Global State ========== */
 static TokenizerState g_state;
-int yylineno = 1;
-YYSTYPE yylval;
+int lex_lineno = 1;
+extern YYSTYPE yylval;
 
 /* Pending token for multi-token sequences (e.g., FORMAT followed by spec) */
 static int pending_token = 0;
@@ -1041,7 +1041,7 @@ int yylex(void) {
     } else if (tok == CHAR_LIT || tok == BOZ_LIT || tok == DEFINED_OP) {
         fprintf(stderr, " str='%s'", yylval.sval);
     }
-    fprintf(stderr, " (line %d)\n", yylineno);
+    fprintf(stderr, " (line %d)\n", lex_lineno);
 #endif
     return tok;
 }
@@ -1075,7 +1075,7 @@ static int yylex_internal(void) {
         if (!ok) {
             return 0;
         }
-        yylineno = g_state.statement_start_line;
+        lex_lineno = g_state.statement_start_line;
 
         /* Return label as INT_LIT if present (fixed-form columns 1-5) */
         if (g_state.have_label) {
@@ -1198,7 +1198,7 @@ int tokenizer_init(const char *filename) {
     g_state.line_buffer = malloc(g_state.line_buffer_size);
     g_state.current_lineno = 0;
     g_state.need_new_statement = true;
-    yylineno = 1;
+    lex_lineno = 1;
 
     return 0;
 }
@@ -1213,7 +1213,7 @@ int tokenizer_init_stdin(void) {
     g_state.line_buffer = malloc(g_state.line_buffer_size);
     g_state.current_lineno = 0;
     g_state.need_new_statement = true;
-    yylineno = 1;
+    lex_lineno = 1;
 
     return 0;
 }
@@ -1231,7 +1231,7 @@ void tokenizer_cleanup(void) {
 /* ========== Error Reporting ========== */
 
 void yyerror(const char *s) {
-    fprintf(stderr, "Parse error at line %d: %s\n", yylineno, s);
+    fprintf(stderr, "Parse error at line %d: %s\n", lex_lineno, s);
 }
 
 /* ========== Main ========== */

@@ -17,7 +17,7 @@
 #include "ast.h"
 
 extern int yylex(void);
-extern int yylineno;
+extern int lex_lineno;
 
 void yyerror(const char *s);
 
@@ -3259,5 +3259,5 @@ descriptor_item
 %%
 
 void yyerror(const char *s) {
-    fprintf(stderr, "Error at line %d: %s\n", yylineno, s);
+    fprintf(stderr, "Error at line %d: %s\n", lex_lineno, s);
 }

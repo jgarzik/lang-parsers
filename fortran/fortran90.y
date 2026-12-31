@@ -12,7 +12,7 @@
 #include "tokenizer.h"
 
 extern int yylex(void);
-extern int yylineno;
+extern int lex_lineno;
 extern void yyerror(const char *s);
 
 /* Global to hold the parsed AST */
@@ -1136,104 +1136,104 @@ expr
     : or_expr
         { $$ = $1; }
     | expr OP_EQV or_expr
-        { $$ = ast_binop(OP_EQV, $1, $3); }
+        { $$ = ast_binop(FOP_EQV, $1, $3); }
     | expr OP_NEQV or_expr
-        { $$ = ast_binop(OP_NEQV, $1, $3); }
+        { $$ = ast_binop(FOP_NEQV, $1, $3); }
     | expr DEFINED_OP expr
-        { $$ = ast_binop(OP_DEFINED, $1, $3); }
+        { $$ = ast_binop(FOP_DEFINED, $1, $3); }
     ;
 
 or_expr
     : and_expr
         { $$ = $1; }
     | or_expr OP_OR and_expr
-        { $$ = ast_binop(OP_OR, $1, $3); }
+        { $$ = ast_binop(FOP_OR, $1, $3); }
     ;
 
 and_expr
     : not_expr
         { $$ = $1; }
     | and_expr OP_AND not_expr
-        { $$ = ast_binop(OP_AND, $1, $3); }
+        { $$ = ast_binop(FOP_AND, $1, $3); }
     ;
 
 not_expr
     : rel_expr
         { $$ = $1; }
     | OP_NOT not_expr
-        { $$ = ast_unaryop(OP_NOT, $2); }
+        { $$ = ast_unaryop(FOP_NOT, $2); }
     ;
 
 rel_expr
     : concat_expr
         { $$ = $1; }
     | rel_expr OP_EQ concat_expr
-        { $$ = ast_binop(OP_EQ, $1, $3); }
+        { $$ = ast_binop(FOP_EQ, $1, $3); }
     | rel_expr OP_NE concat_expr
-        { $$ = ast_binop(OP_NE, $1, $3); }
+        { $$ = ast_binop(FOP_NE, $1, $3); }
     | rel_expr OP_LT concat_expr
-        { $$ = ast_binop(OP_LT, $1, $3); }
+        { $$ = ast_binop(FOP_LT, $1, $3); }
     | rel_expr OP_LE concat_expr
-        { $$ = ast_binop(OP_LE, $1, $3); }
+        { $$ = ast_binop(FOP_LE, $1, $3); }
     | rel_expr OP_GT concat_expr
-        { $$ = ast_binop(OP_GT, $1, $3); }
+        { $$ = ast_binop(FOP_GT, $1, $3); }
     | rel_expr OP_GE concat_expr
-        { $$ = ast_binop(OP_GE, $1, $3); }
+        { $$ = ast_binop(FOP_GE, $1, $3); }
     | rel_expr EQEQ concat_expr
-        { $$ = ast_binop(OP_EQ, $1, $3); }
+        { $$ = ast_binop(FOP_EQ, $1, $3); }
     | rel_expr SLASHEQ concat_expr
-        { $$ = ast_binop(OP_NE, $1, $3); }
+        { $$ = ast_binop(FOP_NE, $1, $3); }
     | rel_expr '<' concat_expr
-        { $$ = ast_binop(OP_LT, $1, $3); }
+        { $$ = ast_binop(FOP_LT, $1, $3); }
     | rel_expr '>' concat_expr
-        { $$ = ast_binop(OP_GT, $1, $3); }
+        { $$ = ast_binop(FOP_GT, $1, $3); }
     | rel_expr LTEQ concat_expr
-        { $$ = ast_binop(OP_LE, $1, $3); }
+        { $$ = ast_binop(FOP_LE, $1, $3); }
     | rel_expr GTEQ concat_expr
-        { $$ = ast_binop(OP_GE, $1, $3); }
+        { $$ = ast_binop(FOP_GE, $1, $3); }
     ;
 
 concat_expr
     : add_expr
         { $$ = $1; }
     | concat_expr SLASHSLASH add_expr
-        { $$ = ast_binop(OP_CONCAT, $1, $3); }
+        { $$ = ast_binop(FOP_CONCAT, $1, $3); }
     ;
 
 add_expr
     : mult_expr
         { $$ = $1; }
     | add_expr '+' mult_expr
-        { $$ = ast_binop(OP_ADD, $1, $3); }
+        { $$ = ast_binop(FOP_ADD, $1, $3); }
     | add_expr '-' mult_expr
-        { $$ = ast_binop(OP_SUB, $1, $3); }
+        { $$ = ast_binop(FOP_SUB, $1, $3); }
     ;
 
 mult_expr
     : power_expr
         { $$ = $1; }
     | mult_expr '*' power_expr
-        { $$ = ast_binop(OP_MUL, $1, $3); }
+        { $$ = ast_binop(FOP_MUL, $1, $3); }
     | mult_expr '/' power_expr
-        { $$ = ast_binop(OP_DIV, $1, $3); }
+        { $$ = ast_binop(FOP_DIV, $1, $3); }
     ;
 
 power_expr
     : unary_expr
         { $$ = $1; }
     | primary STARSTAR power_expr
-        { $$ = ast_binop(OP_POWER, $1, $3); }
+        { $$ = ast_binop(FOP_POWER, $1, $3); }
     ;
 
 unary_expr
     : primary
         { $$ = $1; }
     | '+' unary_expr %prec UPLUS
-        { $$ = ast_unaryop(OP_POS, $2); }
+        { $$ = ast_unaryop(FOP_POS, $2); }
     | '-' unary_expr %prec UMINUS
-        { $$ = ast_unaryop(OP_NEG, $2); }
+        { $$ = ast_unaryop(FOP_NEG, $2); }
     | DEFINED_OP unary_expr %prec DEFINED_UNARY
-        { $$ = ast_unaryop(OP_DEFINED, $2); }
+        { $$ = ast_unaryop(FOP_DEFINED, $2); }
     ;
 
 primary
@@ -1754,20 +1754,20 @@ data_literal
     | '(' REAL_LIT ',' REAL_LIT ')'
         { $$ = ast_complex($2, $4); }
     | '-' INT_LIT
-        { $$ = ast_unaryop(OP_NEG, ast_int($2)); }
+        { $$ = ast_unaryop(FOP_NEG, ast_int($2)); }
     | '-' REAL_LIT
-        { $$ = ast_unaryop(OP_NEG, ast_real($2)); }
+        { $$ = ast_unaryop(FOP_NEG, ast_real($2)); }
     | '+' INT_LIT
-        { $$ = ast_unaryop(OP_POS, ast_int($2)); }
+        { $$ = ast_unaryop(FOP_POS, ast_int($2)); }
     | '+' REAL_LIT
-        { $$ = ast_unaryop(OP_POS, ast_real($2)); }
+        { $$ = ast_unaryop(FOP_POS, ast_real($2)); }
     ;
 
 data_value
     : data_literal
         { $$ = $1; }
     | INT_LIT '*' data_literal
-        { $$ = ast_binop(OP_MUL, ast_int($1), $3); }
+        { $$ = ast_binop(FOP_MUL, ast_int($1), $3); }
     ;
 
 /* ========== COMMON Statement ========== */

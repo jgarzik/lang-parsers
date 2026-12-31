@@ -2,7 +2,7 @@
  * ast.h - SQL:1999 Abstract Syntax Tree Definitions
  *
  * Simple tagged union AST for educational purposes.
- * Line numbers are captured automatically via extern yylineno.
+ * Line numbers are captured automatically via extern lex_lineno.
  */
 
 #ifndef SQL99_AST_H
@@ -12,7 +12,7 @@
 #include <stdbool.h>
 
 /* Line number from lexer */
-extern int yylineno;
+extern int lex_lineno;
 
 /* Forward declarations */
 typedef struct AstNode AstNode;

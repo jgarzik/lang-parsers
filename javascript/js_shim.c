@@ -107,7 +107,7 @@ static int precedes_expression(int tok)
 }
 
 /* Error reporting */
-extern int yylineno;
+extern int lex_lineno;
 void yyerror(const char *msg);
 
 /*

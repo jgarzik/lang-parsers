@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
-extern int yylineno;
+extern int lex_lineno;
 
 typedef struct AstNode AstNode;
 typedef struct AstList AstList;
@@ -54,34 +54,34 @@ typedef enum {
 /* ========== Operator Enum ========== */
 typedef enum {
     /* Arithmetic */
-    OP_ADD,
-    OP_SUB,
-    OP_MUL,
-    OP_DIV,
-    OP_POWER,
-    OP_NEG,
-    OP_POS,
+    FOP_ADD,
+    FOP_SUB,
+    FOP_MUL,
+    FOP_DIV,
+    FOP_POWER,
+    FOP_NEG,
+    FOP_POS,
 
     /* Relational */
-    OP_EQ,
-    OP_NE,
-    OP_LT,
-    OP_LE,
-    OP_GT,
-    OP_GE,
+    FOP_EQ,
+    FOP_NE,
+    FOP_LT,
+    FOP_LE,
+    FOP_GT,
+    FOP_GE,
 
     /* Logical */
-    OP_AND,
-    OP_OR,
-    OP_NOT,
-    OP_EQV,
-    OP_NEQV,
+    FOP_AND,
+    FOP_OR,
+    FOP_NOT,
+    FOP_EQV,
+    FOP_NEQV,
 
     /* String */
-    OP_CONCAT,
+    FOP_CONCAT,
 
     /* User-defined */
-    OP_DEFINED
+    FOP_DEFINED
 } Operator;
 
 /* ========== AST Node Kind Enum ========== */

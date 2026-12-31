@@ -20,9 +20,8 @@
 #include "ast.h"
 #include "y.tab.h"
 
-/* Forward declarations for lex functions used in check_indent */
-static int input(void);
-static void unput(int c);
+/* Forward declaration for indentation helper defined in section 3 */
+static int check_indent(void);
 
 /* Forward declaration for parser */
 extern int yyparse(void);
@@ -39,96 +38,7 @@ static int paren_depth = 0;
 static int returned_endmarker = 0;
 
 /* ========== Line Tracking ========== */
-int yylineno = 1;
-
-/* ========== Indentation Check Function ========== */
-/* Returns: INDENT, DEDENT (sets pending_dedents), ENDMARKER, or 0 (continue) */
-static int check_indent(void) {
-    int current_indent = 0;
-    int c;
-
-    /* Count leading whitespace */
-    while (1) {
-        c = input();
-        if (c == ' ') {
-            current_indent++;
-        } else if (c == '\t') {
-            /* Tab = next multiple of 8 */
-            current_indent = (current_indent + 8) & ~7;
-        } else if (c == '\n' || c == '\r') {
-            /* Blank line - skip and restart */
-            if (c == '\r') {
-                int next = input();
-                if (next != '\n' && next != EOF) unput(next);
-            }
-            yylineno++;
-            current_indent = 0;
-            continue;
-        } else if (c == '#') {
-            /* Comment line - skip to end */
-            while ((c = input()) != EOF && c != '\n');
-            if (c == '\n') yylineno++;
-            current_indent = 0;
-            continue;
-        } else if (c == '\\') {
-            /* Check for line continuation */
-            int next = input();
-            if (next == '\n') {
-                yylineno++;
-                current_indent = 0;
-                continue;
-            }
-            if (next != EOF) unput(next);
-            unput(c);
-            break;
-        } else if (c == EOF) {
-            /* End of file - emit remaining DEDENTs */
-            while (indent_top > 0) {
-                indent_top--;
-                pending_dedents++;
-            }
-            if (pending_dedents > 0) {
-                pending_dedents--;
-                return DEDENT;
-            }
-            returned_endmarker = 1;
-            return ENDMARKER;
-        } else {
-            /* Non-whitespace - push back and process */
-            unput(c);
-            break;
-        }
-    }
-
-    /* Compare with current indentation level */
-    if (current_indent > indent_stack[indent_top]) {
-        /* Increased indentation - push and return INDENT */
-        indent_top++;
-        if (indent_top >= MAX_INDENT) {
-            fprintf(stderr, "Error: too many indentation levels\n");
-            returned_endmarker = 1;
-            return ENDMARKER;
-        }
-        indent_stack[indent_top] = current_indent;
-        return INDENT;
-    } else if (current_indent < indent_stack[indent_top]) {
-        /* Decreased indentation - pop stack and queue DEDENTs */
-        while (indent_top > 0 && current_indent < indent_stack[indent_top]) {
-            indent_top--;
-            pending_dedents++;
-        }
-        if (current_indent != indent_stack[indent_top]) {
-            fprintf(stderr, "Error: inconsistent indentation at line %d\n", yylineno);
-        }
-        if (pending_dedents > 0) {
-            pending_dedents--;
-            return DEDENT;
-        }
-    }
-
-    /* Same indentation level - no token needed */
-    return 0;
-}
+int lex_lineno = 1;
 
 %}
 
@@ -323,25 +233,25 @@ IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
  /* String content - double quoted */
 <STRING_DQ>\"   { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_DQ>\\.  { yymore(); }
-<STRING_DQ>\n   { yylineno++; yymore(); }
+<STRING_DQ>\n   { lex_lineno++; yymore(); }
 <STRING_DQ>.    { yymore(); }
 
  /* String content - single quoted */
 <STRING_SQ>\'   { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_SQ>\\.  { yymore(); }
-<STRING_SQ>\n   { yylineno++; yymore(); }
+<STRING_SQ>\n   { lex_lineno++; yymore(); }
 <STRING_SQ>.    { yymore(); }
 
  /* String content - triple double quoted */
 <STRING_TDQ>\"\"\" { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_TDQ>\\.  { yymore(); }
-<STRING_TDQ>\n   { yylineno++; yymore(); }
+<STRING_TDQ>\n   { lex_lineno++; yymore(); }
 <STRING_TDQ>.    { yymore(); }
 
  /* String content - triple single quoted */
 <STRING_TSQ>"'''" { BEGIN(INITIAL); yylval.sval = strdup(yytext); return STRING; }
 <STRING_TSQ>\\.  { yymore(); }
-<STRING_TSQ>\n   { yylineno++; yymore(); }
+<STRING_TSQ>\n   { lex_lineno++; yymore(); }
 <STRING_TSQ>.    { yymore(); }
 
  /* ========== Comments ========== */
@@ -349,7 +259,7 @@ IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
 
  /* ========== Newline ========== */
 \n              {
-                    yylineno++;
+                    lex_lineno++;
                     if (paren_depth == 0) {
                         at_line_start = 1;
                         return NEWLINE;
@@ -357,14 +267,14 @@ IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
                     /* Inside brackets - ignore newline */
                 }
 \r\n            {
-                    yylineno++;
+                    lex_lineno++;
                     if (paren_depth == 0) {
                         at_line_start = 1;
                         return NEWLINE;
                     }
                 }
 \r              {
-                    yylineno++;
+                    lex_lineno++;
                     if (paren_depth == 0) {
                         at_line_start = 1;
                         return NEWLINE;
@@ -375,9 +285,9 @@ IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
 [ \t]+          { /* Skip whitespace */ }
 
  /* ========== Line Continuation ========== */
-\\\n            { yylineno++; /* Explicit line continuation */ }
-\\\r\n          { yylineno++; }
-\\\r            { yylineno++; }
+\\\n            { lex_lineno++; /* Explicit line continuation */ }
+\\\r\n          { lex_lineno++; }
+\\\r            { lex_lineno++; }
 
  /* ========== End of File ========== */
 <<EOF>>         {
@@ -395,13 +305,92 @@ IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
                 }
 
  /* ========== Default - Unrecognized Character ========== */
-.               { fprintf(stderr, "Unrecognized character: '%c' at line %d\n", yytext[0], yylineno); }
+.               { fprintf(stderr, "Unrecognized character: '%c' at line %d\n", yytext[0], lex_lineno); }
 
 %%
 
 /* Required by POSIX lex */
 int yywrap(void) {
     return 1;
+}
+
+/* ========== Indentation Check Function ========== */
+static int check_indent(void) {
+    int current_indent = 0;
+    int c;
+
+    while (1) {
+        c = input();
+        if (c == ' ') {
+            current_indent++;
+        } else if (c == '\t') {
+            current_indent = (current_indent + 8) & ~7;
+        } else if (c == '\n' || c == '\r') {
+            if (c == '\r') {
+                int next = input();
+                if (next != '\n' && next != EOF && next != 0) unput(next);
+            }
+            lex_lineno++;
+            current_indent = 0;
+            continue;
+        } else if (c == '#') {
+            while ((c = input()) != EOF && c != 0 && c != '\n');
+            if (c == '\n') lex_lineno++;
+            current_indent = 0;
+            continue;
+        } else if (c == '\\') {
+            int next = input();
+            if (next == '\n') {
+                lex_lineno++;
+                current_indent = 0;
+                continue;
+            }
+            if (next != EOF && next != 0) unput(next);
+            unput(c);
+            break;
+        } else if (c == EOF || c == 0) {
+            while (indent_top > 0) {
+                indent_top--;
+                pending_dedents++;
+            }
+            if (pending_dedents > 0) {
+                pending_dedents--;
+                return DEDENT;
+            }
+            returned_endmarker = 1;
+            return ENDMARKER;
+        } else {
+            unput(c);
+            break;
+        }
+    }
+
+    if (current_indent > indent_stack[indent_top]) {
+        indent_top++;
+        if (indent_top >= MAX_INDENT) {
+            fprintf(stderr, "Error: too many indentation levels\n");
+            returned_endmarker = 1;
+            return ENDMARKER;
+        }
+        indent_stack[indent_top] = current_indent;
+        return INDENT;
+    } else if (current_indent < indent_stack[indent_top]) {
+        while (indent_top > 0 && current_indent < indent_stack[indent_top]) {
+            indent_top--;
+            pending_dedents++;
+        }
+        if (current_indent != indent_stack[indent_top]) {
+            fprintf(stderr,
+                    "Error: inconsistent indentation at line %d\n",
+                    lex_lineno);
+        }
+        if (pending_dedents > 0) {
+            pending_dedents--;
+            return DEDENT;
+        }
+    }
+
+    return 0;
 }
 
 /* Main function - calls parser */
