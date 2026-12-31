@@ -1,0 +1,3 @@
+single = (1,)
+plain = (1)
+a, b = c, d = 1, 2

@@ -15,7 +15,7 @@ LANGUAGES = {
     "c": {"exts": [".c"], "file_arg": True, "uniform_cli": True},
     "fortran": {"exts": [".f", ".f90"], "file_arg": True},
     "javascript": {"exts": [".js"], "file_arg": False},
-    "python": {"exts": [".py"], "file_arg": False},
+    "python": {"exts": [".py"], "file_arg": True, "uniform_cli": True},
     "sql": {"exts": [".sql"], "file_arg": False},
 }
 

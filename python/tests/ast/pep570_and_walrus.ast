@@ -1,0 +1,29 @@
+MODULE
+  DECORATED
+    decorators:
+      SUBSCRIPT
+        NAME: hooks
+        slice:
+          INT: 0
+    FUNCDEF: f
+      params:
+        PARAM: a
+        PARAM_POSONLY
+        PARAM: b
+          default:
+            INT: 1
+      body:
+        STMTLIST
+          IF
+            test:
+              NAMEDEXPR
+                target:
+                  NAME: n
+                value:
+                  BINOP: +
+                    NAME: a
+                    NAME: b
+            body:
+              STMTLIST
+                RETURN
+                  NAME: n

@@ -1,0 +1,30 @@
+MODULE
+  EXPR_STMT
+    COMPARE: < <
+      NAME: a
+      NAME: b
+      NAME: c
+  EXPR_STMT
+    UNARYOP: -
+      BINOP: **
+        INT: 2
+        INT: 2
+  EXPR_STMT
+    BINOP: **
+      INT: 2
+      UNARYOP: -
+        INT: 3
+  ASSIGN
+    targets:
+      NAME: x
+    value:
+      BINOP: +
+        BINOP: +
+          INT: 1000000
+          INT: 493
+        INT: 10
+  ASSIGN
+    targets:
+      NAME: z
+    value:
+      COMPLEX: 3.5j
