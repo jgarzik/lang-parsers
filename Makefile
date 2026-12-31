@@ -200,7 +200,7 @@ syntax:
 		for f in python/tests/*.py python/tests/positive/*.py \
 		         python/examples/*.py; do \
 			[ -e "$$f" ] || continue; \
-			python3 -m py_compile "$$f" || exit 1; \
+			python3 -c "import ast, sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])" "$$f" || exit 1; \
 		done; \
 		echo "Python 3.9 (python3): OK"; \
 	else echo "Python 3.9 (python3): skipped (python3 not installed)"; fi
