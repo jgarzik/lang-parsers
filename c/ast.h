@@ -1,38 +1,39 @@
 /*
- * ast.h - C99 Abstract Syntax Tree Definitions
+ * ast.h - C99 Abstract Syntax Tree definitions
  *
- * Simple tagged union AST for educational purposes.
- * Line numbers are captured automatically via extern lex_lineno.
+ * Tagged-union AST for ISO/IEC 9899:1999 (C99) syntax.
+ * Line numbers are captured automatically from lex_lineno.
  */
 
 #ifndef C99_AST_H
 #define C99_AST_H
 
-#include <stdlib.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 
-/* Line number from lexer */
 extern int lex_lineno;
+extern int lex_col;
+extern const char *lex_filename;
 
-/* Forward declarations */
 typedef struct AstNode AstNode;
 typedef struct AstList AstList;
 
 /* ========== Operator Types ========== */
 
 typedef enum {
-    /* Binary arithmetic operators */
+    /* Binary arithmetic */
     OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD,
-    /* Binary bitwise operators */
+    /* Binary bitwise */
     OP_LSHIFT, OP_RSHIFT, OP_BITOR, OP_BITXOR, OP_BITAND,
-    /* Binary logical operators */
+    /* Binary logical */
     OP_AND, OP_OR,
-    /* Comparison operators */
+    /* Comparison */
     OP_EQ, OP_NE, OP_LT, OP_LE, OP_GT, OP_GE,
-    /* Unary operators */
+    /* Unary */
     OP_NOT, OP_BITNOT, OP_NEG, OP_POS, OP_DEREF, OP_ADDROF,
     OP_PREINC, OP_PREDEC, OP_POSTINC, OP_POSTDEC,
-    /* Assignment operators */
+    /* Assignment */
     OP_ASSIGN, OP_ADD_ASSIGN, OP_SUB_ASSIGN, OP_MUL_ASSIGN,
     OP_DIV_ASSIGN, OP_MOD_ASSIGN, OP_LSHIFT_ASSIGN, OP_RSHIFT_ASSIGN,
     OP_AND_ASSIGN, OP_XOR_ASSIGN, OP_OR_ASSIGN
@@ -46,7 +47,7 @@ typedef enum {
     /* Expressions */
     AST_NAME, AST_BINOP, AST_UNARYOP, AST_ASSIGN, AST_CALL,
     AST_SUBSCRIPT, AST_MEMBER, AST_PTRMEMBER, AST_TERNARY, AST_COMMA,
-    AST_CAST, AST_SIZEOF_EXPR, AST_SIZEOF_TYPE,
+    AST_CAST, AST_COMPOUND_LITERAL, AST_SIZEOF_EXPR, AST_SIZEOF_TYPE,
     /* Declarations */
     AST_DECL, AST_INIT_DECLARATOR, AST_POINTER, AST_ARRAY_DECL,
     AST_FUNC_DECL, AST_PARAM, AST_ELLIPSIS_PARAM,
@@ -68,17 +69,17 @@ typedef enum {
     AST_STORAGE_CLASS, AST_TYPE_QUAL, AST_FUNC_SPEC
 } AstKind;
 
-/* Storage class specifiers */
+/* Storage class specifiers (C99 6.7.1) */
 typedef enum {
     SC_NONE, SC_TYPEDEF, SC_EXTERN, SC_STATIC, SC_AUTO, SC_REGISTER
 } StorageClass;
 
-/* Type qualifiers */
+/* Type qualifiers bitmask (C99 6.7.3) */
 typedef enum {
     TQ_NONE = 0, TQ_CONST = 1, TQ_VOLATILE = 2, TQ_RESTRICT = 4
 } TypeQual;
 
-/* Type specifier kinds */
+/* Type specifier kinds (C99 6.7.2) */
 typedef enum {
     TS_VOID, TS_CHAR, TS_SHORT, TS_INT, TS_LONG, TS_FLOAT, TS_DOUBLE,
     TS_SIGNED, TS_UNSIGNED, TS_BOOL, TS_COMPLEX, TS_IMAGINARY,
@@ -100,12 +101,12 @@ struct AstNode {
     int lineno;
     union {
         /* Literals */
-        long long int_val;
+        unsigned long long int_val;
         double float_val;
         int char_val;
         char *str_val;
 
-        /* Name */
+        /* Identifier */
         struct { char *id; } name;
 
         /* Binary op */
@@ -123,16 +124,20 @@ struct AstNode {
         /* Subscript */
         struct { AstNode *array; AstNode *index; } subscript;
 
-        /* Member access */
+        /* Member access (. and ->) */
         struct { AstNode *obj; char *member; } member;
 
-        /* Ternary */
-        struct { AstNode *cond; AstNode *then_expr; AstNode *else_expr; } ternary;
+        /* Ternary conditional */
+        struct {
+            AstNode *cond;
+            AstNode *then_expr;
+            AstNode *else_expr;
+        } ternary;
 
         /* Comma expression */
         struct { AstNode *left; AstNode *right; } comma;
 
-        /* Cast */
+        /* Cast and compound literal */
         struct { AstNode *type_name; AstNode *expr; } cast;
 
         /* Sizeof */
@@ -148,10 +153,20 @@ struct AstNode {
         struct { int qualifiers; AstNode *pointee; } pointer;
 
         /* Array declarator */
-        struct { AstNode *declarator; AstNode *size; bool has_static; int qualifiers; bool is_vla_star; } array_decl;
+        struct {
+            AstNode *declarator;
+            AstNode *size;
+            bool has_static;
+            int qualifiers;
+            bool is_vla_star;
+        } array_decl;
 
         /* Function declarator */
-        struct { AstNode *declarator; AstList *params; bool is_variadic; } func_decl;
+        struct {
+            AstNode *declarator;
+            AstList *params;
+            bool is_variadic;
+        } func_decl;
 
         /* Parameter */
         struct { AstList *specs; AstNode *declarator; } param;
@@ -168,10 +183,10 @@ struct AstNode {
         /* Enumerator */
         struct { char *name; AstNode *value; } enumerator;
 
-        /* Type name (for casts/sizeof) */
+        /* Type name (for casts, sizeof, compound literals) */
         struct { AstList *specs; AstNode *abstract_decl; } type_name;
 
-        /* Struct declaration (member declaration) */
+        /* Struct member declaration */
         struct { AstList *specs; AstList *declarators; } struct_decl;
 
         /* Field declarator */
@@ -193,7 +208,11 @@ struct AstNode {
         struct { AstNode *expr; } expr_stmt;
 
         /* If statement */
-        struct { AstNode *cond; AstNode *then_stmt; AstNode *else_stmt; } if_stmt;
+        struct {
+            AstNode *cond;
+            AstNode *then_stmt;
+            AstNode *else_stmt;
+        } if_stmt;
 
         /* Switch statement */
         struct { AstNode *expr; AstNode *body; } switch_stmt;
@@ -204,11 +223,16 @@ struct AstNode {
         /* Default label */
         struct { AstNode *stmt; } default_stmt;
 
-        /* While/Do-while */
+        /* While / Do-while */
         struct { AstNode *cond; AstNode *body; } while_stmt;
 
         /* For statement */
-        struct { AstNode *init; AstNode *cond; AstNode *incr; AstNode *body; } for_stmt;
+        struct {
+            AstNode *init;
+            AstNode *cond;
+            AstNode *incr;
+            AstNode *body;
+        } for_stmt;
 
         /* Goto */
         struct { char *label; } goto_stmt;
@@ -222,15 +246,19 @@ struct AstNode {
         /* Translation unit */
         struct { AstList *decls; } trans_unit;
 
-        /* Function definition */
-        struct { AstList *specs; AstNode *declarator; AstNode *body; } func_def;
+        /* Function definition (optional kr_decls for K&R C99 6.9.1) */
+        struct {
+            AstList *specs;
+            AstNode *declarator;
+            AstList *kr_decls;
+            AstNode *body;
+        } func_def;
 
         /* Storage class */
         struct { StorageClass sc; } storage_class;
 
         /* Type qualifier */
         struct { int quals; } type_qual;
-
     } data;
 };
 
@@ -240,10 +268,11 @@ AstList *ast_list_new(void);
 void ast_list_append(AstList *list, AstNode *node);
 void ast_list_append_list(AstList *list, AstList *other);
 AstList *ast_list_single(AstNode *node);
+void ast_list_free(AstList *list);
 
 /* ========== Literal Constructors ========== */
 
-AstNode *ast_int(long long value);
+AstNode *ast_int(unsigned long long value);
 AstNode *ast_float(double value);
 AstNode *ast_char(int value);
 AstNode *ast_string(const char *value);
@@ -261,6 +290,7 @@ AstNode *ast_ptrmember(AstNode *obj, const char *member);
 AstNode *ast_ternary(AstNode *cond, AstNode *then_expr, AstNode *else_expr);
 AstNode *ast_comma(AstNode *left, AstNode *right);
 AstNode *ast_cast(AstNode *type_name, AstNode *expr);
+AstNode *ast_compound_literal(AstNode *type_name, AstNode *init_list);
 AstNode *ast_sizeof_expr(AstNode *expr);
 AstNode *ast_sizeof_type(AstNode *type_name);
 
@@ -269,8 +299,10 @@ AstNode *ast_sizeof_type(AstNode *type_name);
 AstNode *ast_decl(AstList *specs, AstList *declarators);
 AstNode *ast_init_declarator(AstNode *declarator, AstNode *initializer);
 AstNode *ast_pointer(int qualifiers, AstNode *pointee);
-AstNode *ast_array_decl(AstNode *declarator, AstNode *size, bool has_static, int qualifiers, bool is_vla_star);
-AstNode *ast_func_declarator(AstNode *declarator, AstList *params, bool is_variadic);
+AstNode *ast_array_decl(AstNode *declarator, AstNode *size,
+                        bool has_static, int qualifiers, bool is_vla_star);
+AstNode *ast_func_declarator(AstNode *declarator, AstList *params,
+                             bool is_variadic);
 AstNode *ast_param(AstList *specs, AstNode *declarator);
 AstNode *ast_ellipsis_param(void);
 
@@ -303,7 +335,8 @@ AstNode *ast_case_stmt(AstNode *expr, AstNode *stmt);
 AstNode *ast_default_stmt(AstNode *stmt);
 AstNode *ast_while_stmt(AstNode *cond, AstNode *body);
 AstNode *ast_do_while_stmt(AstNode *body, AstNode *cond);
-AstNode *ast_for_stmt(AstNode *init, AstNode *cond, AstNode *incr, AstNode *body);
+AstNode *ast_for_stmt(AstNode *init, AstNode *cond,
+                      AstNode *incr, AstNode *body);
 AstNode *ast_goto_stmt(const char *label);
 AstNode *ast_continue_stmt(void);
 AstNode *ast_break_stmt(void);
@@ -313,17 +346,30 @@ AstNode *ast_labeled_stmt(const char *label, AstNode *stmt);
 /* ========== Top-level Constructors ========== */
 
 AstNode *ast_translation_unit(AstList *decls);
-AstNode *ast_func_def(AstList *specs, AstNode *declarator, AstNode *body);
+AstNode *ast_func_def(AstList *specs, AstNode *declarator,
+                      AstList *kr_decls, AstNode *body);
 
 /* ========== Specifier Constructors ========== */
 
 AstNode *ast_storage_class(StorageClass sc);
 AstNode *ast_type_qual(int quals);
-AstNode *ast_func_spec(void);  /* inline */
+AstNode *ast_func_spec(void);
 
-/* ========== Debug ========== */
+/* ========== Typedef Symbol Table (C99 6.7.7 Lexer Feedback) ========== */
 
+void symtab_push_scope(void);
+void symtab_pop_scope(void);
+void symtab_add(const char *name, bool is_typedef);
+bool symtab_is_typedef(const char *name);
+void symtab_clear(void);
+const char *ast_declarator_name(const AstNode *decl);
+bool ast_specs_has_typedef(const AstList *specs);
+
+/* ========== Memory Management & Output ========== */
+
+void ast_free(AstNode *node);
 void ast_print(AstNode *node, int indent);
+void ast_print_dot(AstNode *node, FILE *out);
 const char *ast_kind_name(AstKind kind);
 const char *op_name(Operator op);
 

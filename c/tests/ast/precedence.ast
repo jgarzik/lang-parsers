@@ -1,0 +1,45 @@
+TRANSLATION_UNIT
+  FUNC_DEF
+    specs:
+      TYPE_SPEC: int
+    declarator:
+      FUNC_DECL
+        NAME: f
+        params:
+          PARAM
+            specs:
+              TYPE_SPEC: int
+            declarator:
+              NAME: a
+          PARAM
+            specs:
+              TYPE_SPEC: int
+            declarator:
+              NAME: b
+          PARAM
+            specs:
+              TYPE_SPEC: int
+            declarator:
+              NAME: c
+    body:
+      COMPOUND
+        EXPR_STMT
+          ASSIGN: =
+            lhs:
+              NAME: a
+            rhs:
+              ASSIGN: =
+                lhs:
+                  NAME: b
+                rhs:
+                  BINOP: +
+                    NAME: a
+                    BINOP: *
+                      NAME: b
+                      NAME: c
+        RETURN
+          BINOP: +
+            UNARYOP: ++(pre)
+              NAME: a
+            UNARYOP: ++(post)
+              NAME: b

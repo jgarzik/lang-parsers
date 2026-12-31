@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 LANGUAGES = {
-    "c": {"exts": [".c"], "file_arg": False},
+    "c": {"exts": [".c"], "file_arg": True, "uniform_cli": True},
     "fortran": {"exts": [".f", ".f90"], "file_arg": True},
     "javascript": {"exts": [".js"], "file_arg": False},
     "python": {"exts": [".py"], "file_arg": False},
