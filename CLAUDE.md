@@ -1,40 +1,40 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for coding agents working in `lang-parsers`.
 
-## Build Commands
+## Overview
 
-```bash
-make              # Build all parsers
-make python       # Build Python 3.9 parser
-make c            # Build C99 parser
-make fortran      # Build Fortran 90 parser
-make check        # Run all parser tests
-make clean        # Remove generated files
+Self-contained, portable POSIX.1-2017 `lex`/`yacc` parsers for five languages:
+C99 (`c/`), Fortran 90 (`fortran/`), JavaScript ES5.1 (`javascript/`),
+Python 3.9 (`python/`), and SQL:1999 (`sql/`). Each parser builds with 0 S/R
+and 0 R/R conflicts and exposes the uniform CLI
+`[--ast | --dot | --tokens | --help] [file]` (plus `--fixed`/`--free` on
+Fortran).
+
+See [DESIGN.md](DESIGN.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md)
+for full developer workflows.
+
+## Commands
+
+```sh
+make all                                   # Build all five parsers
+make c | fortran | javascript | python | sql
+make check                                 # Run full test suite
+python3 tools/run_tests.py --lang sql -v   # Run one language verbosely
+make asan                                  # ASan + UBSan + LSan (detect_leaks=1)
+make conflicts                             # Report S/R and R/R counts
+make syntax                                # Cross-check with native compilers
+make LEX=flex YACC=byacc clean all check   # Verify byacc portability
+make clean                                 # Remove all generated files
 ```
 
-**Prerequisites**: `lex` and `yacc` from `posixutils-rs` at `../posixutils-rs/target/release/`. Override with `LEX` and `YACC` env vars.
+## Invariants
 
-## Testing
-
-Megatest files in `{lang}/tests/` exercise all syntax features. Manual testing:
-```bash
-python/parser < file.py       # stdin
-c/parser < file.c             # stdin
-fortran/parser file.f90       # filename argument (not stdin)
-```
-
-## git
-
-ALWAYS ASK FIRST before git commit or git add
-
-## Architecture
-
-POSIX lex/yacc parsers generating tagged-union ASTs. Each language has:
-- `{lang}.l` or `tokenizer.c` → lexer
-- `{lang}.y` → grammar
-- `ast.h/ast.c` → AST node types and constructors
-
-**Fortran differs**: Hand-written tokenizer (not lex) because keywords are not reserved and source form (free vs fixed) affects lexing. Auto-detects from extension (.f90 = free, .f = fixed).
-
-**Python lexer complexity**: Indentation state machine generates INDENT/DEDENT tokens. `paren_depth` tracking suppresses indentation inside parentheses.
+- Keep every `{lang}/` directory completely self-contained (zero shared C code
+  across directories).
+- Use strictly portable POSIX `lex` and `yacc` (no Flex `%option` or `<<EOF>>`,
+  no Bison `%empty`, `%precedence`, `%glr-parser`, or `%destructor`).
+- Keep 0 S/R and 0 R/R conflicts, 0 warnings under `-Wall -Wextra` on
+  hand-written C, and 0 leaks under `make asan`.
+- Do not hardcode local filesystem paths in build files or docs.
+- Update the affected `{lang}/README.md` or root docs alongside code changes.

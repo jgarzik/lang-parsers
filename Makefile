@@ -162,7 +162,7 @@ check: all
 asan: clean
 	$(MAKE) CFLAGS="-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer" \
 		LDFLAGS="-fsanitize=address,undefined" all
-	ASAN_OPTIONS=detect_leaks=0 python3 tools/run_tests.py
+	ASAN_OPTIONS=detect_leaks=1 python3 tools/run_tests.py
 	$(MAKE) clean
 
 syntax:
