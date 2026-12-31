@@ -1,0 +1,46 @@
+SCRIPT
+  QUERY
+    SET_OP: UNION
+      SELECT
+        items:
+          SELECT_ITEM
+            COLUMN_REF
+              IDENT: a
+        FROM
+          TABLE_REF
+            QUALIFIED_NAME
+              IDENT: t1
+      SET_OP: INTERSECT
+        SELECT
+          items:
+            SELECT_ITEM
+              COLUMN_REF
+                IDENT: a
+          FROM
+            TABLE_REF
+              QUALIFIED_NAME
+                IDENT: t2
+        SELECT
+          items:
+            SELECT_ITEM
+              COLUMN_REF
+                IDENT: a
+          FROM
+            TABLE_REF
+              QUALIFIED_NAME
+                IDENT: t3
+  QUERY
+    SELECT
+      items:
+        SELECT_ITEM
+          AGGREGATE: DISTINCT COUNT
+            COLUMN_REF
+              IDENT: x
+        SELECT_ITEM
+          AGGREGATE: SUM
+            COLUMN_REF
+              IDENT: x
+      FROM
+        TABLE_REF
+          QUALIFIED_NAME
+            IDENT: items

@@ -1,33 +1,119 @@
-%{
 /*
- * sql.l - SQL:1999 Lexer
+ * sql.l - Portable POSIX lex lexer for SQL:1999 (ISO/IEC 9075:1999)
  *
- * POSIX lex lexer for SQL:1999 with efficient case-insensitive keyword matching.
- * Uses a sorted keyword table with binary search instead of character class patterns.
+ * Features:
+ * - Case-insensitive keyword lookup via binary search over a sorted table.
+ * - Dynamic growable buffer for string literals and delimited identifiers.
+ * - Nested block comments per ISO/IEC 9075-2:1999 section 5.2.
+ * - Portable EOF error detection via yywrap() (no flex-only <<EOF>>).
+ * - Thin 1-token lookahead yylex() wrapper (PostgreSQL base_yylex pattern)
+ *   that merges WITH + ORDINALITY and WITH + TIME into single lookahead
+ *   tokens so the LALR(1) grammar has zero shift/reduce conflicts.
+ * - Uniform CLI: [--ast | --dot | --tokens | --help] [file]
  */
 
+%{
+#include <ctype.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 #include "ast.h"
 #include "y.tab.h"
 
+#define yylex yylex_raw
+static int yylex_raw(void);
+
 extern int yyparse(void);
+extern AstNode *parsed_ast;
+extern int parse_errors;
+#if defined(YYDEBUG) && YYDEBUG
+extern int yydebug;
+#endif
+
+/* ========== Location & Error Tracking ========== */
 
 int lex_lineno = 1;
+int lex_col = 1;
+const char *lex_filename = "<stdin>";
+int lex_errors = 0;
 
-/* String buffer for literals */
-static char string_buf[65536];
-static char *string_buf_ptr;
+static int tok_line = 1;
+static int tok_col = 1;
 
-/* Keyword table entry */
+static void lex_error_at(int line, int col, const char *msg) {
+    lex_errors++;
+    fprintf(stderr, "%s:%d:%d: error: %s\n",
+            lex_filename, line, col, msg);
+}
+
+static void advance_col(void) {
+    tok_line = lex_lineno;
+    tok_col = lex_col;
+    lex_col += (int)yyleng;
+}
+
+/* ========== Active Start Condition State (Portable EOF Checks) ========== */
+
+enum SqlLexState {
+    SSTATE_INIT = 0,
+    SSTATE_STRING,
+    SSTATE_DELIM,
+    SSTATE_LINE_COMMENT,
+    SSTATE_BLOCK_COMMENT
+};
+
+static int sql_lex_state = SSTATE_INIT;
+static int state_start_line = 1;
+static int state_start_col = 1;
+static int comment_depth = 0;
+
+/* ========== Growable String Buffer ========== */
+
+static char *sbuf = NULL;
+static size_t sbuf_len = 0;
+static size_t sbuf_cap = 0;
+
+static void sbuf_reset(void) {
+    if (!sbuf) {
+        sbuf_cap = 256;
+        sbuf = (char *)malloc(sbuf_cap);
+        if (!sbuf) {
+            fprintf(stderr, "Out of memory\n");
+            exit(1);
+        }
+    }
+    sbuf_len = 0;
+    sbuf[0] = '\0';
+}
+
+static void sbuf_push(char c) {
+    if (sbuf_len + 2 > sbuf_cap) {
+        sbuf_cap *= 2;
+        sbuf = (char *)realloc(sbuf, sbuf_cap);
+        if (!sbuf) {
+            fprintf(stderr, "Out of memory\n");
+            exit(1);
+        }
+    }
+    sbuf[sbuf_len++] = c;
+    sbuf[sbuf_len] = '\0';
+}
+
+static void sbuf_free(void) {
+    free(sbuf);
+    sbuf = NULL;
+    sbuf_len = 0;
+    sbuf_cap = 0;
+}
+
+/* ========== Keyword Table (ASCII-Sorted for Binary Search) ========== */
+
 typedef struct {
     const char *name;
     int token;
 } Keyword;
 
-/* Sorted keyword table for binary search */
 static const Keyword keywords[] = {
     {"ABS", KW_ABS},
     {"ABSOLUTE", KW_ABSOLUTE},
@@ -57,7 +143,6 @@ static const Keyword keywords[] = {
     {"BEGIN", KW_BEGIN},
     {"BETWEEN", KW_BETWEEN},
     {"BIGINT", KW_BIGINT},
-    {"BINARY", KW_BINARY},
     {"BIT", KW_BIT},
     {"BIT_LENGTH", KW_BIT_LENGTH},
     {"BLOB", KW_BLOB},
@@ -144,11 +229,9 @@ static const Keyword keywords[] = {
     {"EXCEPT", KW_EXCEPT},
     {"EXCEPTION", KW_EXCEPTION},
     {"EXCLUDE", KW_EXCLUDE},
-    {"EXEC", KW_EXEC},
     {"EXECUTE", KW_EXECUTE},
     {"EXISTS", KW_EXISTS},
     {"EXIT", KW_EXIT},
-    {"EXTERNAL", KW_EXTERNAL},
     {"EXTRACT", KW_EXTRACT},
     {"FALSE", KW_FALSE},
     {"FETCH", KW_FETCH},
@@ -175,11 +258,9 @@ static const Keyword keywords[] = {
     {"HAVING", KW_HAVING},
     {"HOLD", KW_HOLD},
     {"HOUR", KW_HOUR},
-    {"IDENTITY", KW_IDENTITY},
     {"IF", KW_IF},
     {"IMMEDIATE", KW_IMMEDIATE},
     {"IN", KW_IN},
-    {"INCREMENT", KW_INCREMENT},
     {"INDEX", KW_INDEX},
     {"INITIALLY", KW_INITIALLY},
     {"INNER", KW_INNER},
@@ -220,10 +301,8 @@ static const Keyword keywords[] = {
     {"MAP", KW_MAP},
     {"MATCH", KW_MATCH},
     {"MAX", KW_MAX},
-    {"MAXVALUE", KW_MAXVALUE},
     {"MIN", KW_MIN},
     {"MINUTE", KW_MINUTE},
-    {"MINVALUE", KW_MINVALUE},
     {"MOD", KW_MOD},
     {"MODIFIES", KW_MODIFIES},
     {"MODULE", KW_MODULE},
@@ -236,7 +315,6 @@ static const Keyword keywords[] = {
     {"NEW", KW_NEW},
     {"NEXT", KW_NEXT},
     {"NO", KW_NO},
-    {"NOCYCLE", KW_NOCYCLE},
     {"NONE", KW_NONE},
     {"NOT", KW_NOT},
     {"NTH_VALUE", KW_NTH_VALUE},
@@ -268,8 +346,6 @@ static const Keyword keywords[] = {
     {"PARTIAL", KW_PARTIAL},
     {"PARTITION", KW_PARTITION},
     {"PATH", KW_PATH},
-    {"PERCENTILE_CONT", KW_PERCENTILE_CONT},
-    {"PERCENTILE_DISC", KW_PERCENTILE_DISC},
     {"PERCENT_RANK", KW_PERCENT_RANK},
     {"PLACING", KW_PLACING},
     {"POSITION", KW_POSITION},
@@ -297,9 +373,7 @@ static const Keyword keywords[] = {
     {"REPEAT", KW_REPEAT},
     {"REPEATABLE", KW_REPEATABLE},
     {"RESIGNAL", KW_RESIGNAL},
-    {"RESTART", KW_RESTART},
     {"RESTRICT", KW_RESTRICT},
-    {"RESULT", KW_RESULT},
     {"RETURN", KW_RETURN},
     {"RETURNS", KW_RETURNS},
     {"REVOKE", KW_REVOKE},
@@ -385,12 +459,10 @@ static const Keyword keywords[] = {
     {"VARYING", KW_VARYING},
     {"VIEW", KW_VIEW},
     {"WHEN", KW_WHEN},
-    {"WHENEVER", KW_WHENEVER},
     {"WHERE", KW_WHERE},
     {"WHILE", KW_WHILE},
     {"WINDOW", KW_WINDOW},
     {"WITH", KW_WITH},
-    {"WITHIN", KW_WITHIN},
     {"WITHOUT", KW_WITHOUT},
     {"WORK", KW_WORK},
     {"WRITE", KW_WRITE},
@@ -400,41 +472,40 @@ static const Keyword keywords[] = {
 
 #define NUM_KEYWORDS (sizeof(keywords) / sizeof(keywords[0]))
 
-/* Binary search for keyword */
 static int keyword_lookup(const char *name) {
-    int lo = 0, hi = NUM_KEYWORDS - 1;
+    int lo = 0;
+    int hi = (int)NUM_KEYWORDS - 1;
     while (lo <= hi) {
-        int mid = (lo + hi) / 2;
+        int mid = lo + (hi - lo) / 2;
         int cmp = strcmp(name, keywords[mid].name);
         if (cmp == 0) return keywords[mid].token;
         if (cmp < 0) hi = mid - 1;
         else lo = mid + 1;
     }
-    return 0;  /* Not a keyword */
+    return 0;
 }
 
-/* Check if identifier is a keyword (case-insensitive) */
 static int check_keyword_or_ident(const char *text) {
     char upper[256];
     int i;
-    for (i = 0; text[i] && i < 255; i++)
-        upper[i] = toupper((unsigned char)text[i]);
+    for (i = 0; text[i] && i < 255; i++) {
+        upper[i] = (char)toupper((unsigned char)text[i]);
+    }
     upper[i] = '\0';
 
-    int token = keyword_lookup(upper);
-    if (token != 0) return token;
+    if (text[i] == '\0') {
+        int token = keyword_lookup(upper);
+        if (token != 0) return token;
+    }
 
-    /* Not a keyword - return as identifier, preserving original case */
-    yylval.sval = strdup(text);
+    yylval.sval = ast_strdup(text);
     return IDENTIFIER;
 }
-
 %}
 
 %x STRING_LIT DELIM_IDENT SINGLE_COMMENT BLOCK_COMMENT
 
 DIGIT       [0-9]
-LETTER      [A-Za-z]
 IDENT_START [A-Za-z_]
 IDENT_CHAR  [A-Za-z0-9_]
 
@@ -442,118 +513,414 @@ IDENT_CHAR  [A-Za-z0-9_]
 
  /* ========== Whitespace and Newlines ========== */
 
-[ \t\r\f]+      { /* Skip whitespace */ }
-\n              { lex_lineno++; }
+[ \t\r\f]+              { lex_col += (int)yyleng; }
+\n                      { lex_lineno++; lex_col = 1; }
 
- /* ========== Comments ========== */
+ /* ========== Comments (ISO/IEC 9075-2:1999 section 5.2) ========== */
 
-"--"            { BEGIN(SINGLE_COMMENT); }
-<SINGLE_COMMENT>[^\n]*  { /* Consume comment */ }
-<SINGLE_COMMENT>\n      { lex_lineno++; BEGIN(INITIAL); }
+"--" {
+    lex_col += 2;
+    sql_lex_state = SSTATE_LINE_COMMENT;
+    BEGIN(SINGLE_COMMENT);
+}
+<SINGLE_COMMENT>[^\n]*  { lex_col += (int)yyleng; }
+<SINGLE_COMMENT>\n {
+    lex_lineno++;
+    lex_col = 1;
+    sql_lex_state = SSTATE_INIT;
+    BEGIN(INITIAL);
+}
 
-"/*"            { BEGIN(BLOCK_COMMENT); }
-<BLOCK_COMMENT>"*/"     { BEGIN(INITIAL); }
-<BLOCK_COMMENT>\n       { lex_lineno++; }
-<BLOCK_COMMENT>.        { /* Consume */ }
+"/*" {
+    state_start_line = lex_lineno;
+    state_start_col = lex_col;
+    lex_col += 2;
+    comment_depth = 1;
+    sql_lex_state = SSTATE_BLOCK_COMMENT;
+    BEGIN(BLOCK_COMMENT);
+}
+<BLOCK_COMMENT>"/*" {
+    lex_col += 2;
+    comment_depth++;
+}
+<BLOCK_COMMENT>"*/" {
+    lex_col += 2;
+    if (--comment_depth == 0) {
+        sql_lex_state = SSTATE_INIT;
+        BEGIN(INITIAL);
+    }
+}
+<BLOCK_COMMENT>\n       { lex_lineno++; lex_col = 1; }
+<BLOCK_COMMENT>.        { lex_col++; }
 
  /* ========== Multi-character Operators ========== */
 
-"<>"            { return NE; }
-"!="            { return NE; }
-"<="            { return LE; }
-">="            { return GE; }
-"||"            { return CONCAT; }
-"::"            { return DOUBLE_COLON; }
-".."            { return DOUBLE_PERIOD; }
-"->"            { return ARROW; }
+"<>"                    { advance_col(); return NE; }
+"!="                    { advance_col(); return NE; }
+"<="                    { advance_col(); return LE; }
+">="                    { advance_col(); return GE; }
+"||"                    { advance_col(); return CONCAT; }
+"::"                    { advance_col(); return DOUBLE_COLON; }
+"->"                    { advance_col(); return ARROW; }
 
  /* ========== Single-character Operators ========== */
 
-"="             { return '='; }
-"<"             { return '<'; }
-">"             { return '>'; }
-"+"             { return '+'; }
-"-"             { return '-'; }
-"*"             { return '*'; }
-"/"             { return '/'; }
-"%"             { return '%'; }
-"("             { return '('; }
-")"             { return ')'; }
-"["             { return '['; }
-"]"             { return ']'; }
-","             { return ','; }
-";"             { return ';'; }
-"."             { return '.'; }
-":"             { return ':'; }
-"?"             { return '?'; }
+"="                     { advance_col(); return '='; }
+"<"                     { advance_col(); return '<'; }
+">"                     { advance_col(); return '>'; }
+"+"                     { advance_col(); return '+'; }
+"-"                     { advance_col(); return '-'; }
+"*"                     { advance_col(); return '*'; }
+"/"                     { advance_col(); return '/'; }
+"%"                     { advance_col(); return '%'; }
+"("                     { advance_col(); return '('; }
+")"                     { advance_col(); return ')'; }
+"["                     { advance_col(); return '['; }
+"]"                     { advance_col(); return ']'; }
+","                     { advance_col(); return ','; }
+";"                     { advance_col(); return ';'; }
+"."                     { advance_col(); return '.'; }
+":"                     { advance_col(); return ':'; }
+"?"                     { advance_col(); return '?'; }
 
  /* ========== String Literals ========== */
 
-\'              { string_buf_ptr = string_buf; BEGIN(STRING_LIT); }
-<STRING_LIT>\'\'  { *string_buf_ptr++ = '\''; }
-<STRING_LIT>\'    { *string_buf_ptr = '\0'; yylval.sval = strdup(string_buf); BEGIN(INITIAL); return STRING_LITERAL; }
-<STRING_LIT>\n    { *string_buf_ptr++ = '\n'; lex_lineno++; }
-<STRING_LIT>.     { *string_buf_ptr++ = yytext[0]; }
+[Nn]?\' {
+    state_start_line = lex_lineno;
+    state_start_col = lex_col;
+    lex_col += (int)yyleng;
+    sbuf_reset();
+    sql_lex_state = SSTATE_STRING;
+    BEGIN(STRING_LIT);
+}
+<STRING_LIT>\'\'        { sbuf_push('\''); lex_col += 2; }
+<STRING_LIT>\' {
+    lex_col++;
+    tok_line = state_start_line;
+    tok_col = state_start_col;
+    yylval.sval = ast_strdup(sbuf);
+    sql_lex_state = SSTATE_INIT;
+    BEGIN(INITIAL);
+    return STRING_LITERAL;
+}
+<STRING_LIT>\n          { sbuf_push('\n'); lex_lineno++; lex_col = 1; }
+<STRING_LIT>.           { sbuf_push(yytext[0]); lex_col++; }
 
  /* ========== Delimited Identifiers (double-quoted) ========== */
 
-\"              { string_buf_ptr = string_buf; BEGIN(DELIM_IDENT); }
-<DELIM_IDENT>\"\" { *string_buf_ptr++ = '"'; }
-<DELIM_IDENT>\"   { *string_buf_ptr = '\0'; yylval.sval = strdup(string_buf); BEGIN(INITIAL); return DELIMITED_IDENTIFIER; }
-<DELIM_IDENT>\n   { *string_buf_ptr++ = '\n'; lex_lineno++; }
-<DELIM_IDENT>.    { *string_buf_ptr++ = yytext[0]; }
+\" {
+    state_start_line = lex_lineno;
+    state_start_col = lex_col;
+    lex_col++;
+    sbuf_reset();
+    sql_lex_state = SSTATE_DELIM;
+    BEGIN(DELIM_IDENT);
+}
+<DELIM_IDENT>\"\"       { sbuf_push('"'); lex_col += 2; }
+<DELIM_IDENT>\" {
+    lex_col++;
+    tok_line = state_start_line;
+    tok_col = state_start_col;
+    sql_lex_state = SSTATE_INIT;
+    BEGIN(INITIAL);
+    if (sbuf_len == 0) {
+        lex_error_at(tok_line, tok_col, "empty delimited identifier");
+        return LEX_ERROR;
+    }
+    yylval.sval = ast_strdup(sbuf);
+    return DELIMITED_IDENTIFIER;
+}
+<DELIM_IDENT>\n         { sbuf_push('\n'); lex_lineno++; lex_col = 1; }
+<DELIM_IDENT>.          { sbuf_push(yytext[0]); lex_col++; }
 
- /* ========== National String Literals ========== */
+ /* ========== Bit and Hex String Literals ========== */
 
-[Nn]\'          { string_buf_ptr = string_buf; BEGIN(STRING_LIT); }
+[Bb]\'[01]*\' {
+    advance_col();
+    sbuf_reset();
+    for (int i = 2; i < (int)yyleng - 1; i++) sbuf_push(yytext[i]);
+    yylval.sval = ast_strdup(sbuf);
+    return BIT_STRING_LITERAL;
+}
+[Bb]\'[^'\n]*\' {
+    advance_col();
+    lex_error_at(tok_line, tok_col, "invalid bit string literal");
+    return LEX_ERROR;
+}
 
- /* ========== Bit String Literals ========== */
-
-[Bb]\'[01]*\'   { yylval.sval = strdup(yytext + 2); yylval.sval[strlen(yylval.sval)-1] = '\0'; return BIT_STRING_LITERAL; }
-
- /* ========== Hex String Literals ========== */
-
-[Xx]\'[0-9A-Fa-f]*\' { yylval.sval = strdup(yytext + 2); yylval.sval[strlen(yylval.sval)-1] = '\0'; return HEX_STRING_LITERAL; }
+[Xx]\'[0-9A-Fa-f]*\' {
+    advance_col();
+    sbuf_reset();
+    for (int i = 2; i < (int)yyleng - 1; i++) sbuf_push(yytext[i]);
+    yylval.sval = ast_strdup(sbuf);
+    return HEX_STRING_LITERAL;
+}
+[Xx]\'[^'\n]*\' {
+    advance_col();
+    lex_error_at(tok_line, tok_col, "invalid hex string literal");
+    return LEX_ERROR;
+}
 
  /* ========== Numeric Literals ========== */
 
-{DIGIT}+"."{DIGIT}*([Ee][+-]?{DIGIT}+)?  { yylval.dval = strtod(yytext, NULL); return DECIMAL_LITERAL; }
-"."{DIGIT}+([Ee][+-]?{DIGIT}+)?          { yylval.dval = strtod(yytext, NULL); return DECIMAL_LITERAL; }
-{DIGIT}+[Ee][+-]?{DIGIT}+                { yylval.dval = strtod(yytext, NULL); return DECIMAL_LITERAL; }
-{DIGIT}+                                  { yylval.ival = strtoll(yytext, NULL, 10); return INTEGER_LITERAL; }
+{DIGIT}+"."{DIGIT}*([Ee][+-]?{DIGIT}+)? {
+    advance_col();
+    yylval.dval = strtod(yytext, NULL);
+    return DECIMAL_LITERAL;
+}
+"."{DIGIT}+([Ee][+-]?{DIGIT}+)? {
+    advance_col();
+    yylval.dval = strtod(yytext, NULL);
+    return DECIMAL_LITERAL;
+}
+{DIGIT}+[Ee][+-]?{DIGIT}+ {
+    advance_col();
+    yylval.dval = strtod(yytext, NULL);
+    return DECIMAL_LITERAL;
+}
+{DIGIT}+ {
+    advance_col();
+    yylval.ival = strtoll(yytext, NULL, 10);
+    return INTEGER_LITERAL;
+}
+{DIGIT}+{IDENT_START}{IDENT_CHAR}* {
+    advance_col();
+    lex_error_at(tok_line, tok_col, "invalid numeric literal");
+    return LEX_ERROR;
+}
 
  /* ========== Identifiers and Keywords ========== */
 
-{IDENT_START}{IDENT_CHAR}*  { return check_keyword_or_ident(yytext); }
+{IDENT_START}{IDENT_CHAR}* {
+    advance_col();
+    return check_keyword_or_ident(yytext);
+}
 
- /* ========== Error handling ========== */
+ /* ========== Unexpected Characters ========== */
 
-.               { fprintf(stderr, "Error: unexpected character '%c' on line %d\n", yytext[0], lex_lineno); }
+. {
+    advance_col();
+    char msg[64];
+    snprintf(msg, sizeof(msg), "unexpected character '%c'", yytext[0]);
+    lex_error_at(tok_line, tok_col, msg);
+    return LEX_ERROR;
+}
 
 %%
 
+#undef yylex
+
 int yywrap(void) {
+    if (sql_lex_state == SSTATE_STRING) {
+        lex_error_at(state_start_line, state_start_col,
+                     "unterminated string literal");
+    } else if (sql_lex_state == SSTATE_DELIM) {
+        lex_error_at(state_start_line, state_start_col,
+                     "unterminated delimited identifier");
+    } else if (sql_lex_state == SSTATE_BLOCK_COMMENT) {
+        lex_error_at(state_start_line, state_start_col,
+                     "unterminated block comment");
+    }
+    sql_lex_state = SSTATE_INIT;
     return 1;
 }
 
-/* Main function - embedded in lexer */
-extern AstNode *parsed_ast;
-#if defined(YYDEBUG) && YYDEBUG
-extern int yydebug;
-#endif
+/* ========== 1-Token Lookahead Wrapper (base_yylex Pattern) ========== */
+
+static bool has_lookahead = false;
+static int la_token = 0;
+static YYSTYPE la_lval;
+static int la_line = 1;
+static int la_col = 1;
+
+int yylex(void) {
+    int tok;
+    if (has_lookahead) {
+        has_lookahead = false;
+        tok = la_token;
+        yylval = la_lval;
+        tok_line = la_line;
+        tok_col = la_col;
+        return tok;
+    }
+
+    tok = yylex_raw();
+    if (tok == KW_WITH) {
+        int saved_line = tok_line;
+        int saved_col = tok_col;
+        YYSTYPE saved_lval = yylval;
+        int next = yylex_raw();
+        if (next == KW_ORDINALITY) {
+            tok_line = saved_line;
+            tok_col = saved_col;
+            return KW_WITH_ORDINALITY;
+        }
+        if (next == KW_TIME) {
+            tok_line = saved_line;
+            tok_col = saved_col;
+            return KW_WITH_TIME;
+        }
+        has_lookahead = true;
+        la_token = next;
+        la_lval = yylval;
+        la_line = tok_line;
+        la_col = tok_col;
+        yylval = saved_lval;
+        tok_line = saved_line;
+        tok_col = saved_col;
+    } else if (tok == KW_NOT) {
+        int saved_line = tok_line;
+        int saved_col = tok_col;
+        YYSTYPE saved_lval = yylval;
+        int next = yylex_raw();
+        if (next == KW_DEFERRABLE) {
+            tok_line = saved_line;
+            tok_col = saved_col;
+            return KW_NOT_DEFERRABLE;
+        }
+        has_lookahead = true;
+        la_token = next;
+        la_lval = yylval;
+        la_line = tok_line;
+        la_col = tok_col;
+        yylval = saved_lval;
+        tok_line = saved_line;
+        tok_col = saved_col;
+    }
+    return tok;
+}
+
+/* ========== Token Name Helper (--tokens) ========== */
+
+static const char *token_name(int tok) {
+    static char ch_buf[8];
+    if (tok > 0 && tok < 128) {
+        snprintf(ch_buf, sizeof(ch_buf), "'%c'", tok);
+        return ch_buf;
+    }
+    switch (tok) {
+    case INTEGER_LITERAL: return "INTEGER_LITERAL";
+    case DECIMAL_LITERAL: return "DECIMAL_LITERAL";
+    case STRING_LITERAL: return "STRING_LITERAL";
+    case IDENTIFIER: return "IDENTIFIER";
+    case DELIMITED_IDENTIFIER: return "DELIMITED_IDENTIFIER";
+    case BIT_STRING_LITERAL: return "BIT_STRING_LITERAL";
+    case HEX_STRING_LITERAL: return "HEX_STRING_LITERAL";
+    case NE: return "NE";
+    case LE: return "LE";
+    case GE: return "GE";
+    case CONCAT: return "CONCAT";
+    case DOUBLE_COLON: return "DOUBLE_COLON";
+    case ARROW: return "ARROW";
+    case KW_WITH_ORDINALITY: return "KW_WITH_ORDINALITY";
+    case KW_WITH_TIME: return "KW_WITH_TIME";
+    case KW_NOT_DEFERRABLE: return "KW_NOT_DEFERRABLE";
+    case LEX_ERROR: return "LEX_ERROR";
+    default:
+        for (size_t i = 0; i < NUM_KEYWORDS; i++) {
+            if (keywords[i].token == tok) return keywords[i].name;
+        }
+        return "TOKEN";
+    }
+}
+
+/* ========== Uniform CLI ========== */
+
+static void usage(const char *prog) {
+    fprintf(stderr,
+        "Usage: %s [--ast | --dot | --tokens | --help] [file]\n"
+        "Parse SQL:1999 source from file or stdin.\n"
+        "  --ast     Print indented abstract syntax tree\n"
+        "  --dot     Print AST in Graphviz DOT format\n"
+        "  --tokens  Print lexical token stream and exit\n"
+        "  --help    Show this help message\n",
+        prog);
+}
 
 int main(int argc, char **argv) {
+    enum { MODE_PARSE, MODE_AST, MODE_DOT, MODE_TOKENS } mode = MODE_PARSE;
+    const char *path = NULL;
+
 #if defined(YYDEBUG) && YYDEBUG
     if (getenv("YYDEBUG") != NULL) {
         yydebug = 1;
     }
 #endif
-    int result = yyparse();
-    if (result == 0 && parsed_ast != NULL) {
-        if ((argc > 1 && strcmp(argv[1], "-ast") == 0) ||
-            getenv("PRINT_AST") != NULL) {
-            ast_print(parsed_ast, 0);
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            usage(argv[0]);
+            return 0;
+        } else if (strcmp(argv[i], "--ast") == 0 ||
+                   strcmp(argv[i], "-ast") == 0) {
+            mode = MODE_AST;
+        } else if (strcmp(argv[i], "--dot") == 0) {
+            mode = MODE_DOT;
+        } else if (strcmp(argv[i], "--tokens") == 0) {
+            mode = MODE_TOKENS;
+        } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
+            fprintf(stderr, "Unknown option: %s\n", argv[i]);
+            usage(argv[0]);
+            return 2;
+        } else if (path == NULL) {
+            path = argv[i];
+        } else {
+            fprintf(stderr, "Unexpected argument: %s\n", argv[i]);
+            usage(argv[0]);
+            return 2;
         }
     }
-    return result;
+
+    if (mode == MODE_PARSE && getenv("PRINT_AST") != NULL) {
+        mode = MODE_AST;
+    }
+
+    FILE *fp = NULL;
+    if (path != NULL) {
+        fp = fopen(path, "r");
+        if (!fp) {
+            perror(path);
+            return 2;
+        }
+        yyin = fp;
+        lex_filename = path;
+    } else {
+        yyin = stdin;
+        lex_filename = "<stdin>";
+    }
+
+    int exit_code = 0;
+    if (mode == MODE_TOKENS) {
+        int tok;
+        while ((tok = yylex()) != 0) {
+            printf("%d:%d\t%s", tok_line, tok_col, token_name(tok));
+            if (tok == IDENTIFIER || tok == DELIMITED_IDENTIFIER ||
+                tok == STRING_LITERAL || tok == BIT_STRING_LITERAL ||
+                tok == HEX_STRING_LITERAL) {
+                printf("\t%s", yylval.sval ? yylval.sval : "");
+            } else if (tok == INTEGER_LITERAL) {
+                printf("\t%lld", yylval.ival);
+            } else if (tok == DECIMAL_LITERAL) {
+                printf("\t%g", yylval.dval);
+            }
+            printf("\n");
+        }
+        if (lex_errors > 0) exit_code = 1;
+    } else {
+        int rc = yyparse();
+        if (rc != 0 || lex_errors > 0 || parse_errors > 0) {
+            exit_code = 1;
+        } else if (parsed_ast != NULL) {
+            if (mode == MODE_AST) {
+                ast_print(parsed_ast, 0);
+            } else if (mode == MODE_DOT) {
+                ast_print_dot(parsed_ast);
+            }
+        }
+    }
+
+    if (fp) fclose(fp);
+    ast_free_all();
+    sbuf_free();
+    return exit_code;
 }

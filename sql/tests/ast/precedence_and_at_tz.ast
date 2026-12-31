@@ -1,0 +1,34 @@
+SCRIPT
+  QUERY
+    SELECT
+      items:
+        SELECT_ITEM
+          METHOD_INVOCATION: format
+            OBJECT:
+              COLUMN_REF
+                IDENT: t
+                IDENT: addr
+            ARGS:
+              INT_LIT: 1
+      FROM
+        TABLE_REF AS t
+          QUALIFIED_NAME
+            IDENT: customers
+      WHERE
+        BINOP: AND
+          BINOP: AND
+            AT_TIME_ZONE
+              COLUMN_REF
+                IDENT: ts
+              zone:
+                STRING_LIT: 'UTC'
+            COLUMN_REF
+              IDENT: flag
+          LIKE
+            COLUMN_REF
+              IDENT: name
+            BINOP: ||
+              COLUMN_REF
+                IDENT: prefix
+              STRING_LIT: '%'
+            STRING_LIT: '\'
