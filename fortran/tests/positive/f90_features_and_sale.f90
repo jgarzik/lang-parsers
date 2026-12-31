@@ -4,7 +4,7 @@
 
 PROGRAM f90_audit_cases
     IMPLICIT NONE
-    INTEGER :: i, x, arr(5), st
+    INTEGER :: i, x, arr(3), st
     INTEGER :: do, format
     REAL :: real(3), dval
     CHARACTER(LEN=16) :: s, rflag, wflag
@@ -25,7 +25,7 @@ PROGRAM f90_audit_cases
         &lo'
 
     ! Precedence, 1.EQ.2, prefix char kind, logical kind suffix
-    dval = -2 ** 2 + 2 ** -3 + 1.0D10
+    dval = -2 ** 2 + 2 ** (-3) + 1.0D10
     flag = (1.EQ.2) .OR. .TRUE._4
     s = 1_'prefix_kind'
 
