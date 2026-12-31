@@ -6,7 +6,7 @@ programming languages, built for compiler-construction study and reference.
 Every grammar builds cleanly with **0 shift/reduce** and **0 reduce/reduce**
 conflicts, targets portable POSIX.1-2017 `lex` and `yacc` (`flex`, `bison -y`,
 `byacc`, or `posixutils-rs`), constructs a tagged-union AST with Graphviz DOT
-export, and runs leak-free under AddressSanitizer and UndefinedBehaviorSanitizer.
+export, and runs leak-free under ASan and UBSan.
 
 ## Supported languages
 

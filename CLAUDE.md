@@ -11,8 +11,8 @@ and 0 R/R conflicts and exposes the uniform CLI
 `[--ast | --dot | --tokens | --help] [file]` (plus `--fixed`/`--free` on
 Fortran).
 
-See [DESIGN.md](DESIGN.md) for architecture and [CONTRIBUTING.md](CONTRIBUTING.md)
-for full developer workflows.
+See [DESIGN.md](DESIGN.md) for architecture and
+[CONTRIBUTING.md](CONTRIBUTING.md) for full developer workflows.
 
 ## Commands
 

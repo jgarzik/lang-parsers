@@ -1,4 +1,4 @@
-"""Binary search demonstrating Python 3.9 type hints, PEP 570 '/', and ':='."""
+"""Binary search demonstrating Python type hints, PEP 570 '/', and ':='."""
 
 
 def binary_search(items: list, target: int, /, *, lo: int = 0) -> int:
