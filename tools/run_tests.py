@@ -13,7 +13,7 @@ import sys
 
 LANGUAGES = {
     "c": {"exts": [".c"], "file_arg": True, "uniform_cli": True},
-    "fortran": {"exts": [".f", ".f90"], "file_arg": True},
+    "fortran": {"exts": [".f", ".f90"], "file_arg": True, "uniform_cli": True},
     "javascript": {"exts": [".js"], "file_arg": True, "uniform_cli": True},
     "python": {"exts": [".py"], "file_arg": True, "uniform_cli": True},
     "sql": {"exts": [".sql"], "file_arg": False},
@@ -158,7 +158,10 @@ def test_cli_modes(lang, parser_bin, cfg, verbose):
             if res.stderr.strip():
                 print(f"    stderr: {res.stderr.strip()}")
     # Also verify stdin mode works when no file argument is passed.
-    res = run_parser(parser_bin, sample, False, ["--ast"])
+    stdin_args = ["--ast"]
+    if lang == "fortran" and sample.endswith(".f"):
+        stdin_args = ["--fixed", "--ast"]
+    res = run_parser(parser_bin, sample, False, stdin_args)
     if res.returncode == 0 and len(res.stdout.strip()) > 0:
         passed += 1
         if verbose:

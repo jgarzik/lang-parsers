@@ -1,0 +1,36 @@
+TRANSLATION_UNIT
+  PROGRAM: contains_test
+    SPEC_PART
+      TYPE_DECL
+        INTRINSIC_TYPE: INTEGER
+        ENTITY_DECL: x
+    EXEC_PART
+      IF_CONSTRUCT
+        cond:
+          BINOP: >
+            NAME: x
+            INT: 0
+        then:
+          EXEC_PART
+            WRITE_STMT
+              controls:
+                IO_CONTROL
+                IO_CONTROL
+              items:
+                NAME: x
+    contains:
+      FUNCTION: inc
+        INTRINSIC_TYPE: INTEGER
+        args:
+          NAME: n
+        SPEC_PART
+          TYPE_DECL
+            INTRINSIC_TYPE: INTEGER
+            ATTR_SPEC: INTENT(IN)
+            ENTITY_DECL: n
+        EXEC_PART
+          ASSIGNMENT
+            NAME: inc
+            BINOP: +
+              NAME: n
+              INT: 1

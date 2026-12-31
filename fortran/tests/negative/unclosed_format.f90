@@ -1,0 +1,3 @@
+PROGRAM bad_fmt
+100 FORMAT(I5, A
+END PROGRAM bad_fmt

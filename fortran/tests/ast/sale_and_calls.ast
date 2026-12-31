@@ -1,0 +1,31 @@
+TRANSLATION_UNIT
+  PROGRAM: sale_test
+    SPEC_PART
+      TYPE_DECL
+        INTRINSIC_TYPE: INTEGER
+        ENTITY_DECL: do
+        ENTITY_DECL: x
+      TYPE_DECL
+        INTRINSIC_TYPE: REAL
+        ENTITY_DECL: real
+          ARRAY_SPEC
+            INT: 2
+    EXEC_PART
+      ASSIGNMENT
+        NAME: do
+        INT: 1
+      ASSIGNMENT
+        DESIGNATOR
+          NAME: real
+          INT: 1
+        REAL: 5
+      ASSIGNMENT
+        NAME: x
+        BINOP: +
+          DESIGNATOR
+            NAME: foo
+          DESIGNATOR
+            NAME: bar
+            INT: 1
+            ACTUAL_ARG: k=
+              INT: 2
