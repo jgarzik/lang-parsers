@@ -1,125 +1,117 @@
 /*
- * js_shim.c - Token shim for JavaScript ES5.1 parser
+ * js_shim.c - ECMA-262 5.1 ASI and lexical goal shim
  *
- * This layer sits between yylex_raw() and yyparse() to:
- *   1. Implement Automatic Semicolon Insertion (ASI)
- *   2. Update the lexer goal state (GOAL_DIV vs GOAL_REGEXP)
- *   3. Provide lookahead caching for ASI decisions
+ * Sits between yylex_raw() (js.l) and yyparse() (es51.y) to implement:
+ *   1. Automatic Semicolon Insertion (ECMA-262 5.1 section 7.9)
+ *   2. Restricted productions ([no LineTerminator here]: return, break,
+ *      continue, throw, postfix ++/--)
+ *   3. Lexical goal switching (InputElementDiv vs. InputElementRegExp,
+ *      ECMA-262 5.1 section 7)
+ *
+ * A unified delimiter stack distinguishes statement headers (`if (...)`,
+ * `while (...)`, `for (...)`, `with (...)`), expression parentheses,
+ * array brackets, statement blocks, function bodies, and object literals.
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "y.tab.h"
+#include <string.h>
 #include "ast.h"
+#include "y.tab.h"
 
-/* Goal state for regex vs division - shared with lexer */
 typedef enum { GOAL_DIV, GOAL_REGEXP } LexGoal;
-LexGoal g_goal = GOAL_REGEXP;  /* Start in REGEXP mode for program start */
+LexGoal g_goal = GOAL_REGEXP;
 
-/* Line terminator flag - set by lexer */
 int g_saw_line_terminator = 0;
 
-/* Raw lexer function */
 extern int yylex_raw(void);
-
-/* Semantic value from lexer */
 extern YYSTYPE yylval;
+extern int lex_lineno;
+extern int lex_col;
+extern const char *lex_filename;
+extern int lex_errors;
 
-/* Last significant token returned */
-static int last_sig_tok = 0;
+void yyerror(const char *msg);
 
-/* Lookahead cache */
-static int has_cached_token = 0;
-static int cached_token = 0;
-static YYSTYPE cached_yylval;
-static int cached_saw_line_term = 0;
+/* ========== Delimiter Context Stack ========== */
 
-/* Pending semicolon injection */
-static int pending_semi = 0;
+typedef enum {
+    DELIM_PAREN_EXPR,       /* (expr) or call(args) */
+    DELIM_PAREN_STMT_HEAD,  /* if(...), while(...), for(...), with(...), switch(...), catch(...) */
+    DELIM_PAREN_FUNC,       /* function f(...) */
+    DELIM_BRACKET,          /* [...] */
+    DELIM_BRACE_BLOCK,      /* { stmts } */
+    DELIM_BRACE_OBJECT,     /* { key: val } */
+    DELIM_BRACE_FUNC_DECL,  /* function f() { ... } (declaration) */
+    DELIM_BRACE_FUNC_EXPR   /* function() { ... } (expression) */
+} DelimKind;
 
-/*
- * Brace context tracking for ASI
- * We need to distinguish block braces from object literal braces.
- * Object literals are preceded by: ( [ : = , ? && || ! ~ + - * / % < > & | ^
- * and various operators and keywords that expect expressions.
- */
-#define MAX_BRACE_DEPTH 256
-static int brace_depth = 0;
-static int brace_is_object[MAX_BRACE_DEPTH];  /* 1 if this brace level is object literal */
+#define MAX_DELIM_DEPTH 512
+static DelimKind delim_stack[MAX_DELIM_DEPTH];
+static int delim_top = 0;
 
-/* Returns true if token precedes an expression (so { would be object literal) */
-static int precedes_expression(int tok)
-{
+/* Track whether a pending `function` keyword is an expression vs decl. */
+static bool pending_func_is_expr = false;
+static bool in_func_header = false;
+static bool pending_do_while_cond = false;
+static int do_depth = 0;
+static int ternary_depth = 0;
+
+/* Last significant token returned to yyparse() */
+static int last_tok = 0;
+static DelimKind last_closed_delim = DELIM_BRACE_BLOCK;
+
+/* Single-token lookahead cache */
+static bool has_cached = false;
+static int cached_tok = 0;
+static YYSTYPE cached_lval;
+static int cached_nl = 0;
+
+static DelimKind current_delim(void) {
+    if (delim_top == 0)
+        return DELIM_BRACE_BLOCK;
+    return delim_stack[delim_top - 1];
+}
+
+static bool in_stmt_context(void) {
+    DelimKind d = current_delim();
+    return d == DELIM_BRACE_BLOCK ||
+           d == DELIM_BRACE_FUNC_DECL ||
+           d == DELIM_BRACE_FUNC_EXPR;
+}
+
+static bool is_expr_prefix_tok(int tok) {
     switch (tok) {
-    case '(':
-    case '[':
+    case '(': case '[': case ',': case '=': case '?':
+    case '!': case '~': case '+': case '-': case '*': case '/': case '%':
+    case '<': case '>': case '&': case '|': case '^':
+    case TOK_RETURN: case TOK_THROW: case TOK_CASE: case TOK_NEW:
+    case TOK_DELETE: case TOK_VOID: case TOK_TYPEOF:
+    case TOK_IN: case TOK_INSTANCEOF:
+    case TOK_EQEQ: case TOK_NEQ: case TOK_EQEQEQ: case TOK_NEQEQ:
+    case TOK_LE: case TOK_GE: case TOK_ANDAND: case TOK_OROR:
+    case TOK_SHL: case TOK_SHR: case TOK_USHR:
+    case TOK_ADD_ASSIGN: case TOK_SUB_ASSIGN: case TOK_MUL_ASSIGN:
+    case TOK_DIV_ASSIGN: case TOK_MOD_ASSIGN: case TOK_SHL_ASSIGN:
+    case TOK_SHR_ASSIGN: case TOK_USHR_ASSIGN: case TOK_AND_ASSIGN:
+    case TOK_OR_ASSIGN: case TOK_XOR_ASSIGN:
+        return true;
     case ':':
-    case ',':
-    case '=':
-    case '?':
-    case '!':
-    case '~':
-    case '+':
-    case '-':
-    case '*':
-    case '/':
-    case '%':
-    case '<':
-    case '>':
-    case '&':
-    case '|':
-    case '^':
-    case TOK_RETURN:
-    case TOK_THROW:
-    case TOK_CASE:
-    case TOK_NEW:
-    case TOK_DELETE:
-    case TOK_VOID:
-    case TOK_TYPEOF:
-    case TOK_IN:
-    case TOK_INSTANCEOF:
-    case TOK_EQEQ:
-    case TOK_NEQ:
-    case TOK_EQEQEQ:
-    case TOK_NEQEQ:
-    case TOK_LE:
-    case TOK_GE:
-    case TOK_ANDAND:
-    case TOK_OROR:
-    case TOK_SHL:
-    case TOK_SHR:
-    case TOK_USHR:
-    case TOK_ADD_ASSIGN:
-    case TOK_SUB_ASSIGN:
-    case TOK_MUL_ASSIGN:
-    case TOK_DIV_ASSIGN:
-    case TOK_MOD_ASSIGN:
-    case TOK_SHL_ASSIGN:
-    case TOK_SHR_ASSIGN:
-    case TOK_USHR_ASSIGN:
-    case TOK_AND_ASSIGN:
-    case TOK_OR_ASSIGN:
-    case TOK_XOR_ASSIGN:
-        return 1;
+        /* ':' starts an expression only inside an object literal or ternary */
+        return current_delim() == DELIM_BRACE_OBJECT || ternary_depth > 0;
     default:
-        return 0;
+        return false;
     }
 }
 
-/* Error reporting */
-extern int lex_lineno;
-void yyerror(const char *msg);
+static bool is_stmt_head_kw(int tok) {
+    return tok == TOK_IF || tok == TOK_WHILE || tok == TOK_FOR ||
+           tok == TOK_WITH || tok == TOK_SWITCH || tok == TOK_CATCH;
+}
 
-/*
- * can_end_stmt - Returns true if token can end a statement
- *
- * These are tokens that, if followed by a newline or certain other tokens,
- * may trigger ASI.
- */
-static int can_end_stmt(int tok)
-{
+static bool can_end_stmt(int tok) {
     switch (tok) {
-    /* Identifiers and literals */
     case TOK_IDENT:
     case TOK_NUM:
     case TOK_STR:
@@ -128,52 +120,47 @@ static int can_end_stmt(int tok)
     case TOK_FALSE:
     case TOK_NULL:
     case TOK_THIS:
-    /* Closing delimiters */
-    case ')':
     case ']':
-    case '}':
-    /* Postfix operators */
     case TOK_INC:
     case TOK_DEC:
-    /* Keywords that can end statements */
     case TOK_BREAK:
     case TOK_CONTINUE:
     case TOK_RETURN:
     case TOK_DEBUGGER:
-        return 1;
+        return true;
+    case ')':
+        /* Only expression/call parens (and do-while cond) can end a stmt */
+        return last_closed_delim == DELIM_PAREN_EXPR || pending_do_while_cond;
+    case '}':
+        /* Only object literals and function expressions can end a stmt */
+        return last_closed_delim == DELIM_BRACE_OBJECT ||
+               last_closed_delim == DELIM_BRACE_FUNC_EXPR;
     default:
-        return 0;
+        return false;
     }
 }
 
-/*
- * is_restricted_token - Returns true if token is a restricted production keyword
- *
- * These keywords cannot have a line terminator before their operand:
- *   throw [no LineTerminator here] Expression
- *   return [no LineTerminator here] Expression (optional)
- *   break [no LineTerminator here] Identifier (optional)
- *   continue [no LineTerminator here] Identifier (optional)
- *   ++ / -- in postfix (handled separately)
- */
-static int is_restricted_token(int tok)
-{
-    return tok == TOK_THROW;
+static bool can_continue_expr(int tok) {
+    switch (tok) {
+    case '.': case '(': case '[': case '?': case ':': case ',':
+    case '=': case '+': case '-': case '*': case '/': case '%':
+    case '<': case '>': case '&': case '|': case '^':
+    case TOK_EQEQ: case TOK_NEQ: case TOK_EQEQEQ: case TOK_NEQEQ:
+    case TOK_LE: case TOK_GE: case TOK_ANDAND: case TOK_OROR:
+    case TOK_SHL: case TOK_SHR: case TOK_USHR:
+    case TOK_ADD_ASSIGN: case TOK_SUB_ASSIGN: case TOK_MUL_ASSIGN:
+    case TOK_DIV_ASSIGN: case TOK_MOD_ASSIGN: case TOK_SHL_ASSIGN:
+    case TOK_SHR_ASSIGN: case TOK_USHR_ASSIGN: case TOK_AND_ASSIGN:
+    case TOK_OR_ASSIGN: case TOK_XOR_ASSIGN:
+    case TOK_IN: case TOK_INSTANCEOF:
+        return true;
+    default:
+        return false;
+    }
 }
 
-/*
- * update_goal - Update the lexer goal based on returned token
- *
- * After returning certain tokens, we know whether the next / should be
- * interpreted as division or the start of a regex literal.
- */
-static void update_goal(int tok)
-{
+static void update_goal(int tok) {
     switch (tok) {
-    /*
-     * GOAL_DIV: After these tokens, / is division
-     * (tokens that end an expression)
-     */
     case TOK_IDENT:
     case TOK_NUM:
     case TOK_STR:
@@ -182,296 +169,209 @@ static void update_goal(int tok)
     case TOK_FALSE:
     case TOK_NULL:
     case TOK_THIS:
-    case ')':
     case ']':
-    case '}':
     case TOK_INC:
     case TOK_DEC:
         g_goal = GOAL_DIV;
         break;
-
-    /*
-     * GOAL_REGEXP: After these tokens, / starts a regex
-     * (tokens that open an expression position)
-     */
-    case ';':
-    case ',':
-    case '(':
-    case '[':
-    case '{':
-    case ':':
-    case '?':
-    case '!':
-    case '~':
-    case '+':
-    case '-':
-    case '*':
-    case '/':
-    case '%':
-    case '<':
-    case '>':
-    case '=':
-    case '&':
-    case '|':
-    case '^':
-    case TOK_RETURN:
-    case TOK_THROW:
-    case TOK_CASE:
-    case TOK_DELETE:
-    case TOK_VOID:
-    case TOK_TYPEOF:
-    case TOK_NEW:
-    case TOK_IN:
-    case TOK_INSTANCEOF:
-    case TOK_EQEQ:
-    case TOK_NEQ:
-    case TOK_EQEQEQ:
-    case TOK_NEQEQ:
-    case TOK_LE:
-    case TOK_GE:
-    case TOK_ANDAND:
-    case TOK_OROR:
-    case TOK_SHL:
-    case TOK_SHR:
-    case TOK_USHR:
-    case TOK_ADD_ASSIGN:
-    case TOK_SUB_ASSIGN:
-    case TOK_MUL_ASSIGN:
-    case TOK_DIV_ASSIGN:
-    case TOK_MOD_ASSIGN:
-    case TOK_SHL_ASSIGN:
-    case TOK_SHR_ASSIGN:
-    case TOK_USHR_ASSIGN:
-    case TOK_AND_ASSIGN:
-    case TOK_OR_ASSIGN:
-    case TOK_XOR_ASSIGN:
-    /* Control flow keywords that are followed by statements */
-    case TOK_IF:
-    case TOK_ELSE:
-    case TOK_WHILE:
-    case TOK_DO:
-    case TOK_FOR:
-    case TOK_WITH:
-    case TOK_SWITCH:
-    case TOK_TRY:
-    case TOK_CATCH:
-    case TOK_FINALLY:
-        g_goal = GOAL_REGEXP;
+    case ')':
+        /* After `if (x)` / `while (x)` / `for (;;)`, `/` starts a regex! */
+        g_goal = (last_closed_delim == DELIM_PAREN_STMT_HEAD) ?
+                 GOAL_REGEXP : GOAL_DIV;
         break;
-
+    case '}':
+        /* After a block or function declaration, `/` starts a regex! */
+        g_goal = (last_closed_delim == DELIM_BRACE_OBJECT ||
+                  last_closed_delim == DELIM_BRACE_FUNC_EXPR) ?
+                 GOAL_DIV : GOAL_REGEXP;
+        break;
     default:
-        /* Keep current goal for other tokens */
+        g_goal = GOAL_REGEXP;
         break;
     }
 }
 
-/*
- * get_next_raw_token - Get next token from cache or raw lexer
- */
-static int get_next_raw_token(void)
-{
-    if (has_cached_token) {
-        has_cached_token = 0;
-        yylval = cached_yylval;
-        g_saw_line_terminator = cached_saw_line_term;
-        return cached_token;
+static int fetch_raw(void) {
+    if (has_cached) {
+        has_cached = false;
+        yylval = cached_lval;
+        g_saw_line_terminator = cached_nl;
+        return cached_tok;
     }
     return yylex_raw();
 }
 
-/*
- * cache_token - Push a token back into the cache
- */
-static void cache_token(int tok)
-{
-    has_cached_token = 1;
-    cached_token = tok;
-    cached_yylval = yylval;
-    cached_saw_line_term = g_saw_line_terminator;
+static void push_cache(int tok, int saw_nl) {
+    has_cached = true;
+    cached_tok = tok;
+    cached_lval = yylval;
+    cached_nl = saw_nl;
 }
 
-/*
- * yylex - Main lexer function called by parser
- *
- * Implements ASI by potentially injecting semicolons and manages
- * the lexer goal state.
- */
-int yylex(void)
-{
-    int tok;
-    int closing_brace_is_object = 0;  /* Track if current '}' closes object literal */
-
-    /* Return pending injected semicolon */
-    if (pending_semi) {
-        pending_semi = 0;
-        g_goal = GOAL_REGEXP;  /* After ; we can start a new expression */
-        last_sig_tok = ';';
-        return ';';
+/* Commit delimiter stack state when returning an actual token to yyparse(). */
+static void commit_token(int tok) {
+    if (tok == TOK_DO) {
+        do_depth++;
+    } else if (tok == TOK_FUNCTION) {
+        pending_func_is_expr = is_expr_prefix_tok(last_tok);
+        in_func_header = true;
+    } else if (tok == '?') {
+        ternary_depth++;
+    } else if (tok == ':' && ternary_depth > 0 &&
+               current_delim() != DELIM_BRACE_OBJECT) {
+        ternary_depth--;
     }
 
-    /* Get next token */
-    tok = get_next_raw_token();
+    if (tok == '(') {
+        DelimKind kind = DELIM_PAREN_EXPR;
+        if (in_func_header) {
+            kind = DELIM_PAREN_FUNC;
+        } else if (is_stmt_head_kw(last_tok)) {
+            if (last_tok == TOK_WHILE && do_depth > 0) {
+                /* Wait: only a `while` immediately after `do stmt` is do-while */
+                kind = pending_do_while_cond ?
+                       DELIM_PAREN_EXPR : DELIM_PAREN_STMT_HEAD;
+            } else {
+                kind = DELIM_PAREN_STMT_HEAD;
+            }
+        }
+        if (delim_top < MAX_DELIM_DEPTH)
+            delim_stack[delim_top++] = kind;
+    } else if (tok == '[') {
+        if (delim_top < MAX_DELIM_DEPTH)
+            delim_stack[delim_top++] = DELIM_BRACKET;
+    } else if (tok == '{') {
+        DelimKind kind;
+        if (in_func_header) {
+            kind = pending_func_is_expr ?
+                   DELIM_BRACE_FUNC_EXPR : DELIM_BRACE_FUNC_DECL;
+            in_func_header = false;
+        } else if (is_expr_prefix_tok(last_tok)) {
+            kind = DELIM_BRACE_OBJECT;
+        } else {
+            kind = DELIM_BRACE_BLOCK;
+        }
+        if (delim_top < MAX_DELIM_DEPTH)
+            delim_stack[delim_top++] = kind;
+    } else if (tok == ')' || tok == ']' || tok == '}') {
+        if (delim_top > 0)
+            last_closed_delim = delim_stack[--delim_top];
+        else
+            last_closed_delim = DELIM_BRACE_BLOCK;
+        if (tok == ')' && pending_do_while_cond) {
+            /* Match `do stmt while (expr)` closing paren */
+            if (do_depth > 0)
+                do_depth--;
+        }
+    }
 
-    /* Capture and reset line terminator flag (lexer sets it, we consume it) */
-    int saw_newline = g_saw_line_terminator;
+    /* Detect `while` right after a `do` body (e.g. `do { } while (x)`). */
+    if (tok == TOK_WHILE && do_depth > 0 &&
+        (last_tok == '}' || last_tok == ';')) {
+        pending_do_while_cond = true;
+    } else if (tok != '(' && last_tok == ')' && pending_do_while_cond) {
+        pending_do_while_cond = false;
+    }
+
+    update_goal(tok);
+    last_tok = tok;
+}
+
+int yylex(void) {
+    int tok = fetch_raw();
+    int saw_nl = g_saw_line_terminator;
     g_saw_line_terminator = 0;
 
-    if (getenv("DEBUG_ASI")) fprintf(stderr, "ASI: tok=%d last=%d saw_nl=%d can_end=%d\n", tok, last_sig_tok, saw_newline, can_end_stmt(last_sig_tok));
+    if (tok == TOK_LEX_ERROR)
+        return tok;
 
     /*
-     * Track brace context: when we see '{', determine if it's object literal or block
+     * Restricted production: `throw [no LineTerminator here] Expression`
+     * (ECMA-262 5.1 section 12.13)
      */
-    if (tok == '{') {
-        if (brace_depth < MAX_BRACE_DEPTH) {
-            brace_is_object[brace_depth] = precedes_expression(last_sig_tok);
-        }
-        brace_depth++;
+    if (saw_nl && last_tok == TOK_THROW) {
+        lex_errors++;
+        fprintf(stderr, "%s:%d:%d: error: illegal newline after throw\n",
+                lex_filename ? lex_filename : "<stdin>", lex_lineno, lex_col);
+        return TOK_LEX_ERROR;
     }
 
     /*
-     * ASI Rule 1: Insert semicolon before } if previous token can end statement
-     * BUT only in block context, NOT in object literal context
+     * Restricted productions: `return`, `break`, `continue` followed by a
+     * LineTerminator ALWAYS trigger ASI (even before `(`, `[`, `+`, `/`, etc.).
+     * (ECMA-262 5.1 section 7.9.1 / 12.7-12.9)
      */
-    if (tok == '}') {
-        int is_object = 0;
-        if (brace_depth > 0) {
-            brace_depth--;
-            is_object = (brace_depth < MAX_BRACE_DEPTH) ? brace_is_object[brace_depth] : 0;
-        }
-        closing_brace_is_object = is_object;  /* Save for ASI Rule 3 */
-
-        /* Only inject ASI semicolon in block context, not object literal */
-        if (!is_object && can_end_stmt(last_sig_tok)) {
-            cache_token(tok);
-            g_goal = GOAL_REGEXP;
-            last_sig_tok = ';';
-            return ';';
-        }
-    }
-
-    /*
-     * ASI Rule 2: Insert semicolon at EOF if previous token can end statement
-     */
-    if (tok == 0 && can_end_stmt(last_sig_tok)) {
-        pending_semi = 0;  /* Don't inject another after this */
-        last_sig_tok = ';';
+    if (saw_nl &&
+        (last_tok == TOK_RETURN || last_tok == TOK_BREAK ||
+         last_tok == TOK_CONTINUE) &&
+        tok != ';') {
+        push_cache(tok, 0);
+        g_goal = GOAL_REGEXP;
+        last_tok = ';';
         return ';';
     }
 
     /*
-     * ASI Rule 3: Insert semicolon when there's a line terminator and
-     * the previous token can end a statement
+     * ASI Rule 1 (before '}'): insert ';' before closing a statement block
+     * (never inside an object literal), WITHOUT popping delim_stack yet.
      */
-    if (saw_newline && can_end_stmt(last_sig_tok)) {
-        /*
-         * Restricted production check:
-         * throw [no LineTerminator here] Expression
-         * If throw is followed by newline, it's an error
-         */
-        if (is_restricted_token(last_sig_tok)) {
-            yyerror("illegal newline after throw");
-            /* Continue anyway to see more errors */
-        }
+    if (tok == '}' && in_stmt_context() && can_end_stmt(last_tok)) {
+        push_cache(tok, 0);
+        g_goal = GOAL_REGEXP;
+        last_tok = ';';
+        return ';';
+    }
 
-        /*
-         * Handle postfix ++/-- restricted production:
-         * If we see ++ or -- after a newline following an expression,
-         * they become prefix operators of the next statement, so insert ;
-         */
+    /*
+     * ASI Rule 2 (at EOF): insert ';' if previous token can end a statement.
+     */
+    if (tok == 0 && in_stmt_context() && can_end_stmt(last_tok)) {
+        push_cache(0, 0);
+        g_goal = GOAL_REGEXP;
+        last_tok = ';';
+        return ';';
+    }
+
+    /*
+     * ASI after `do { ... } while (cond)` even on the same line (ES5.1/ES6).
+     */
+    if (pending_do_while_cond && last_tok == ')' && tok != ';') {
+        pending_do_while_cond = false;
+        push_cache(tok, saw_nl);
+        g_goal = GOAL_REGEXP;
+        last_tok = ';';
+        return ';';
+    }
+
+    /*
+     * ASI Rule 3 (LineTerminator in statement context):
+     *   - Restricted production: `expr \n ++x` / `expr \n --x` -> insert ';'
+     *   - General case: insert ';' when the next token cannot continue the
+     *     current expression (never inside `(...)`, `[...]`, or `{obj}`).
+     */
+    if (saw_nl && in_stmt_context() && can_end_stmt(last_tok)) {
         if (tok == TOK_INC || tok == TOK_DEC) {
-            cache_token(tok);
+            push_cache(tok, 0);
             g_goal = GOAL_REGEXP;
-            last_sig_tok = ';';
+            last_tok = ';';
             return ';';
         }
-
-        /*
-         * Check if the next token could continue the current statement.
-         * If not, insert a semicolon.
-         */
-        switch (tok) {
-        /* Tokens that could continue an expression */
-        case '.':
-        case '(':
-        case '[':
-        case TOK_EQEQ:
-        case TOK_NEQ:
-        case TOK_EQEQEQ:
-        case TOK_NEQEQ:
-        case TOK_LE:
-        case TOK_GE:
-        case '<':
-        case '>':
-        case TOK_ANDAND:
-        case TOK_OROR:
-        case TOK_SHL:
-        case TOK_SHR:
-        case TOK_USHR:
-        case '+':
-        case '-':
-        case '*':
-        case '/':
-        case '%':
-        case '&':
-        case '|':
-        case '^':
-        case '=':
-        case TOK_ADD_ASSIGN:
-        case TOK_SUB_ASSIGN:
-        case TOK_MUL_ASSIGN:
-        case TOK_DIV_ASSIGN:
-        case TOK_MOD_ASSIGN:
-        case TOK_SHL_ASSIGN:
-        case TOK_SHR_ASSIGN:
-        case TOK_USHR_ASSIGN:
-        case TOK_AND_ASSIGN:
-        case TOK_OR_ASSIGN:
-        case TOK_XOR_ASSIGN:
-        case TOK_IN:
-        case TOK_INSTANCEOF:
-        case '?':
-        case ':':
-        case ',':
-            /* Don't insert semicolon - token continues expression */
-            break;
-
-        case '}':
-            /* '}' could close object literal (don't inject) or be after statement (check context) */
-            /* Use saved value from ASI Rule 1 processing */
-            if (closing_brace_is_object) {
-                break;  /* Closing object literal, don't inject */
-            }
-            /* Fall through to default - inject semicolon for block context */
-            /* FALLTHROUGH */
-
-        default:
-            /* Insert semicolon - token likely starts new statement */
-            cache_token(tok);
+        if (tok != ';' && !can_continue_expr(tok)) {
+            push_cache(tok, 0);
             g_goal = GOAL_REGEXP;
-            last_sig_tok = ';';
+            last_tok = ';';
             return ';';
         }
     }
 
-    /* Update goal for next token and record this token */
-    update_goal(tok);
-    last_sig_tok = tok;
-
+    commit_token(tok);
     return tok;
 }
 
-/*
- * set_goal_regexp - Called from parser via SetRegExp nonterminal
- */
-void set_goal_regexp(void)
-{
+void set_goal_regexp(void) {
     g_goal = GOAL_REGEXP;
 }
 
-/*
- * set_goal_div - Called from parser via SetDiv nonterminal
- */
-void set_goal_div(void)
-{
+void set_goal_div(void) {
     g_goal = GOAL_DIV;
 }

@@ -1,0 +1,24 @@
+PROGRAM
+  VAR
+    VARDECL: sparse
+      ARRAY
+        ELISION
+        ELISION
+        NUM: 1
+  VAR
+    VARDECL: obj
+      OBJECT
+        PROP: init
+          IDENT: class
+          NUM: 1
+        PROP: get
+          IDENT: default
+          FUNC_EXPR
+            body:
+              BLOCK
+                RETURN
+                  NUM: 2
+  VAR
+    VARDECL: v
+      MEMBER: .default
+        IDENT: obj
