@@ -1,8 +1,9 @@
 /*
- * ast.h - Python 3.9 Abstract Syntax Tree definitions
+ * ast.h - Python 3.12 Abstract Syntax Tree definitions
  *
- * Tagged-union AST covering Python 3.9 syntax (PEP 526, PEP 570, PEP 572,
- * PEP 614). Line numbers are captured automatically via lex_lineno.
+ * Tagged-union AST covering Python 3.12 syntax (PEP 526, PEP 570, PEP 572,
+ * PEP 614, PEP 634, PEP 646, PEP 654, PEP 695, PEP 701). Line numbers are
+ * captured automatically via lex_lineno.
  */
 
 #ifndef PYTHON_AST_H
@@ -45,15 +46,23 @@ typedef enum {
     AST_LISTCOMP, AST_DICTCOMP, AST_SETCOMP, AST_GENEXP,
     AST_LAMBDA, AST_IFEXP, AST_STARRED, AST_AWAIT, AST_YIELD, AST_YIELDFROM,
     AST_NAMEDEXPR, AST_STRCONCAT, AST_KEYWORD, AST_KWARG,
+    AST_JOINEDSTR, AST_FORMATTEDVALUE,
     /* Statements */
     AST_EXPR_STMT, AST_ASSIGN, AST_AUGASSIGN, AST_ANNASSIGN,
     AST_DEL, AST_PASS, AST_BREAK, AST_CONTINUE,
     AST_RETURN, AST_RAISE, AST_GLOBAL, AST_NONLOCAL, AST_ASSERT,
     AST_IMPORT, AST_IMPORTFROM, AST_ALIAS,
-    AST_IF, AST_ELIF, AST_WHILE, AST_FOR, AST_TRY, AST_EXCEPT,
+    AST_IF, AST_ELIF, AST_WHILE, AST_FOR, AST_TRY, AST_TRY_STAR, AST_EXCEPT,
     AST_WITH, AST_WITHITEM,
     AST_FUNCDEF, AST_CLASSDEF, AST_DECORATED, AST_ASYNC,
     AST_PARAM, AST_PARAM_STAR, AST_PARAM_KWARGS, AST_PARAM_POSONLY,
+    /* Type parameters & aliases (PEP 695) */
+    AST_TYPEALIAS, AST_TYPEVAR, AST_TYPEVARTUPLE, AST_PARAMSPEC,
+    /* Structural pattern matching (PEP 634) */
+    AST_MATCH, AST_MATCH_CASE,
+    AST_MATCH_VALUE, AST_MATCH_SINGLETON, AST_MATCH_SEQUENCE,
+    AST_MATCH_MAPPING, AST_MATCH_CLASS, AST_MATCH_STAR,
+    AST_MATCH_AS, AST_MATCH_OR,
     /* Comprehension parts */
     AST_COMPREHENSION, AST_COMPIF,
     /* Temporary trailer nodes */
@@ -68,6 +77,7 @@ struct AstList {
     AstNode **items;
     int count;
     int capacity;
+    struct AstList *next_alloc;
 };
 
 /* ========== AST Node ========== */
@@ -147,6 +157,15 @@ struct AstNode {
 
         /* Keyword argument */
         struct { char *arg; AstNode *value; } keyword;
+
+        /* PEP 701 f-string (JoinedStr / FormattedValue) */
+        struct { AstList *values; } joinedstr;
+        struct {
+            AstNode *value;
+            char conversion;
+            int debug_eq;
+            AstNode *format_spec;
+        } formattedvalue;
 
         /* Expression statement */
         struct { AstNode *value; } expr_stmt;
@@ -230,13 +249,56 @@ struct AstNode {
         /* Function def */
         struct {
             char *name;
+            AstList *type_params;
             AstList *params;
             AstNode *returns;
             AstNode *body;
         } funcdef;
 
         /* Class def */
-        struct { char *name; AstList *bases; AstNode *body; } classdef;
+        struct {
+            char *name;
+            AstList *type_params;
+            AstList *bases;
+            AstNode *body;
+        } classdef;
+
+        /* PEP 695 type alias & type parameters */
+        struct {
+            char *name;
+            AstList *type_params;
+            AstNode *value;
+        } typealias;
+        struct {
+            char *name;
+            AstNode *bound;
+        } typeparam;
+
+        /* PEP 634 structural pattern matching */
+        struct {
+            AstNode *subject;
+            AstList *cases;
+        } match_stmt;
+        struct {
+            AstNode *pattern;
+            AstNode *guard;
+            AstNode *body;
+        } match_case;
+        struct {
+            AstList *keys;
+            AstList *patterns;
+            char *rest;
+        } match_mapping;
+        struct {
+            AstNode *cls;
+            AstList *patterns;
+            AstList *kwd_attrs;
+            AstList *kwd_patterns;
+        } match_class;
+        struct {
+            AstNode *pattern;
+            char *name;
+        } match_as;
 
         /* Decorated */
         struct { AstList *decorators; AstNode *def; } decorated;
@@ -273,6 +335,11 @@ struct AstNode {
         struct { AstList *body; } module;
     } data;
 };
+
+/* ========== Arena & String Helpers ========== */
+
+char *ast_strdup(const char *s);
+void ast_free_all(void);
 
 /* ========== List Functions ========== */
 
@@ -327,6 +394,9 @@ AstNode *ast_namedexpr(AstNode *target, AstNode *value);
 AstNode *ast_strconcat(AstNode *left, AstNode *right);
 AstNode *ast_keyword(const char *arg, AstNode *value);
 AstNode *ast_kwarg(AstNode *value);
+AstNode *ast_joinedstr(AstList *values);
+AstNode *ast_formattedvalue(AstNode *value, char conversion,
+                            int debug_eq, AstNode *format_spec);
 
 /* ========== Statement Constructors ========== */
 
@@ -356,14 +426,38 @@ AstNode *ast_for(AstNode *target, AstNode *iter,
                  AstNode *body, AstNode *orelse);
 AstNode *ast_try(AstNode *body, AstList *handlers,
                  AstNode *orelse, AstNode *finalbody);
+AstNode *ast_try_star(AstNode *body, AstList *handlers,
+                      AstNode *orelse, AstNode *finalbody);
 AstNode *ast_except(AstNode *type, const char *name, AstNode *body);
 AstNode *ast_with(AstList *items, AstNode *body);
 AstNode *ast_withitem(AstNode *context, AstNode *var);
-AstNode *ast_funcdef(const char *name, AstList *params,
+AstNode *ast_funcdef(const char *name, AstList *type_params, AstList *params,
                      AstNode *returns, AstNode *body);
-AstNode *ast_classdef(const char *name, AstList *bases, AstNode *body);
+AstNode *ast_classdef(const char *name, AstList *type_params,
+                      AstList *bases, AstNode *body);
 AstNode *ast_decorated(AstList *decorators, AstNode *def);
 AstNode *ast_async(AstNode *stmt);
+
+/* ========== Type Parameter & Alias Constructors (PEP 695) ========== */
+
+AstNode *ast_typealias(const char *name, AstList *type_params, AstNode *value);
+AstNode *ast_typevar(const char *name, AstNode *bound);
+AstNode *ast_typevartuple(const char *name);
+AstNode *ast_paramspec(const char *name);
+
+/* ========== Pattern Matching Constructors (PEP 634) ========== */
+
+AstNode *ast_match(AstNode *subject, AstList *cases);
+AstNode *ast_match_case(AstNode *pattern, AstNode *guard, AstNode *body);
+AstNode *ast_match_value(AstNode *value);
+AstNode *ast_match_singleton(AstNode *value);
+AstNode *ast_match_sequence(AstList *patterns);
+AstNode *ast_match_mapping(AstList *keys, AstList *patterns, const char *rest);
+AstNode *ast_match_class(AstNode *cls, AstList *patterns,
+                         AstList *kwd_attrs, AstList *kwd_patterns);
+AstNode *ast_match_star(const char *name);
+AstNode *ast_match_as(AstNode *pattern, const char *name);
+AstNode *ast_match_or(AstList *patterns);
 
 /* ========== Parameter Constructors ========== */
 

@@ -1,12 +1,15 @@
 /*
- * python.l - Portable POSIX lex lexer for Python 3.9
+ * python.l - Portable POSIX lex lexer for Python 3.12
  *
- * Uses a <BOL> (beginning-of-line) start condition and a thin yylex()
- * token-queue wrapper around yylex_raw() to emit Python INDENT, DEDENT,
- * NEWLINE, and ENDMARKER tokens in 100% portable POSIX lex — with no
- * flex-only <<EOF>>, input(), or unput() calls.
- *
- * Uniform CLI: [--ast | --dot | --tokens | --help] [file]
+ * Implements:
+ * - Portable <BOL> indentation state machine emitting INDENT, DEDENT,
+ *   NEWLINE, and ENDMARKER without Flex-only <<EOF>>, input(), or unput().
+ * - PEP 701 tokenized f-strings (FSTRING_START, FSTRING_MIDDLE, FSTRING_END)
+ *   supporting arbitrary nesting, reused quotes, comments/newlines inside
+ *   replacement fields, debug `=`, `!r`/`!s`/`!a`, and nested format specs.
+ * - Soft-keyword classification for Python 3.10/3.12 `match`, `case`, and
+ *   `type` via a logical-line lookahead buffer in yylex().
+ * - Uniform CLI: [--ast | --dot | --tokens | --help] [file]
  */
 
 %{
@@ -18,7 +21,6 @@
 #include "ast.h"
 #include "y.tab.h"
 
-/* Expose raw scanner as yylex_raw(); our wrapper provides yylex(). */
 #define yylex yylex_raw
 static int yylex_raw(void);
 
@@ -51,16 +53,56 @@ static bool line_has_tokens = false;
 static bool eof_flushed = false;
 static bool started_bol = false;
 
-/* Track mixed tabs and spaces (Python 3 TabError). */
 static bool line_used_tab = false;
 static bool line_used_space = false;
 
-/* Track active string start condition for EOF error reporting. */
+/* Active non-f-string state for EOF error reporting. */
 static int string_state = 0;
 static int string_start_line = 1;
-static bool string_is_raw = false;
 
-/* Token queue for emitting INDENT / multiple DEDENTs / EOF tokens. */
+/* ========== PEP 701 F-String Stack ========== */
+
+typedef enum {
+    FCTX_DQ,
+    FCTX_SQ,
+    FCTX_TDQ,
+    FCTX_TSQ,
+    FCTX_SPEC
+} FStrKind;
+
+typedef struct {
+    FStrKind kind;
+    int saved_paren_depth;
+    int start_line;
+    bool is_triple;
+} FStrCtx;
+
+#define MAX_FSTR_DEPTH 64
+static FStrCtx fstr_stack[MAX_FSTR_DEPTH];
+static int fstr_top = -1;
+
+static void fstr_push(FStrKind kind, bool is_triple) {
+    if (fstr_top + 1 >= MAX_FSTR_DEPTH) {
+        lex_error("f-string nesting depth limit exceeded");
+        return;
+    }
+    fstr_top++;
+    fstr_stack[fstr_top].kind = kind;
+    fstr_stack[fstr_top].saved_paren_depth = paren_depth;
+    fstr_stack[fstr_top].start_line = lex_lineno;
+    fstr_stack[fstr_top].is_triple = is_triple;
+}
+
+static int fstr_enclosing_is_triple(void) {
+    for (int i = fstr_top; i >= 0; i--) {
+        if (fstr_stack[i].kind != FCTX_SPEC)
+            return fstr_stack[i].is_triple;
+    }
+    return 0;
+}
+
+/* ========== Indentation Token Queue ========== */
+
 typedef struct {
     int tok;
     YYSTYPE lval;
@@ -96,7 +138,7 @@ static QueuedTok queue_pop(void) {
     return q;
 }
 
-/* ========== Numeric Literal Helpers (PEP 515 underscores, 0o/0b/0x) ========== */
+/* ========== Numeric Literal Helpers (PEP 515 underscores) ========== */
 
 static void strip_underscores(const char *src, char *dst, size_t cap) {
     size_t j = 0;
@@ -156,17 +198,9 @@ static int measure_indent(const char *ws) {
         line_used_space = true;
     return col;
 }
-
-static bool prefix_is_raw(const char *s) {
-    for (const char *p = s; *p && *p != '\'' && *p != '"'; p++) {
-        if (*p == 'r' || *p == 'R')
-            return true;
-    }
-    return false;
-}
 %}
 
-/* ========== Substitution Definitions (Python 3.9 Reference 2) ========== */
+/* ========== Substitution Definitions (Python 3.12 Reference 2) ========== */
 
 DIGIT           [0-9]
 NONZERODIGIT    [1-9]
@@ -188,9 +222,11 @@ POINTFLOAT      ({DIGIT}("_"?{DIGIT})*)?"."{DIGIT}("_"?{DIGIT})*|{DIGIT}("_"?{DI
 FLOATNUMBER     {POINTFLOAT}{EXPONENT}?|{DIGIT}("_"?{DIGIT})*{EXPONENT}
 IMAGNUMBER      ({FLOATNUMBER}|{DIGIT}("_"?{DIGIT})*)[jJ]
 
-STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
+STRPREFIX       ([rRbBuU]|[bB][rR]|[rR][bB])
+FSTRPREFIX      ([fF]|[fF][rR]|[rR][fF])
 
 %x BOL STRING_SQ STRING_DQ STRING_TSQ STRING_TDQ
+%x FSTR_DQ FSTR_SQ FSTR_TDQ FSTR_TSQ FSTR_SPEC
 
 %%
     if (!started_bol) {
@@ -223,7 +259,7 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     BEGIN(INITIAL);
                 }
 
- /* ========== Keywords (Python 3.9 Reference 2.3.1) ========== */
+ /* ========== Hard Keywords (Python 3.12 Reference 2.3.1) ========== */
 "False"         { lex_col += yyleng; return KW_FALSE; }
 "None"          { lex_col += yyleng; return KW_NONE; }
 "True"          { lex_col += yyleng; return KW_TRUE; }
@@ -260,12 +296,219 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
 "with"          { lex_col += yyleng; return KW_WITH; }
 "yield"         { lex_col += yyleng; return KW_YIELD; }
 
- /* ========== String Literals (must precede {ID} for prefixes) ========== */
+ /* ========== PEP 701 F-String Starts (must precede {ID}) ========== */
+{FSTRPREFIX}\"\"\" {
+                    lex_col += yyleng;
+                    fstr_push(FCTX_TDQ, true);
+                    BEGIN(FSTR_TDQ);
+                    return FSTRING_START;
+                }
+{FSTRPREFIX}"'''" {
+                    lex_col += yyleng;
+                    fstr_push(FCTX_TSQ, true);
+                    BEGIN(FSTR_TSQ);
+                    return FSTRING_START;
+                }
+{FSTRPREFIX}\"  {
+                    lex_col += yyleng;
+                    fstr_push(FCTX_DQ, false);
+                    BEGIN(FSTR_DQ);
+                    return FSTRING_START;
+                }
+{FSTRPREFIX}\'  {
+                    lex_col += yyleng;
+                    fstr_push(FCTX_SQ, false);
+                    BEGIN(FSTR_SQ);
+                    return FSTRING_START;
+                }
+
+ /* ========== PEP 701 F-String Bodies ========== */
+<FSTR_DQ>\"     {
+                    lex_col++;
+                    if (fstr_top >= 0) fstr_top--;
+                    BEGIN(INITIAL);
+                    return FSTRING_END;
+                }
+<FSTR_DQ>"{"    {
+                    lex_col++;
+                    paren_depth++;
+                    BEGIN(INITIAL);
+                    return '{';
+                }
+<FSTR_DQ>"{{"   { lex_col += 2; yylval.sval = ast_strdup("{"); return FSTRING_MIDDLE; }
+<FSTR_DQ>"}}"   { lex_col += 2; yylval.sval = ast_strdup("}"); return FSTRING_MIDDLE; }
+<FSTR_DQ>"}"    {
+                    lex_col++;
+                    lex_error("single '}' is not allowed in f-string");
+                    return LEX_ERROR;
+                }
+<FSTR_DQ>\\(\r\n|\r|\n) { lex_lineno++; lex_col = 1; }
+<FSTR_DQ>\\[^{}\r\n] { lex_col += 2; yylval.sval = ast_strdup(yytext); return FSTRING_MIDDLE; }
+<FSTR_DQ>\\     { lex_col++; yylval.sval = ast_strdup("\\"); return FSTRING_MIDDLE; }
+<FSTR_DQ>\r\n|\r|\n {
+                    lex_error("unterminated f-string literal");
+                    lex_lineno++;
+                    lex_col = 1;
+                    if (fstr_top >= 0) fstr_top--;
+                    BEGIN(INITIAL);
+                    return LEX_ERROR;
+                }
+<FSTR_DQ>[^\"\\{}\r\n]+ {
+                    lex_col += yyleng;
+                    yylval.sval = ast_strdup(yytext);
+                    return FSTRING_MIDDLE;
+                }
+
+<FSTR_SQ>\'     {
+                    lex_col++;
+                    if (fstr_top >= 0) fstr_top--;
+                    BEGIN(INITIAL);
+                    return FSTRING_END;
+                }
+<FSTR_SQ>"{"    {
+                    lex_col++;
+                    paren_depth++;
+                    BEGIN(INITIAL);
+                    return '{';
+                }
+<FSTR_SQ>"{{"   { lex_col += 2; yylval.sval = ast_strdup("{"); return FSTRING_MIDDLE; }
+<FSTR_SQ>"}}"   { lex_col += 2; yylval.sval = ast_strdup("}"); return FSTRING_MIDDLE; }
+<FSTR_SQ>"}"    {
+                    lex_col++;
+                    lex_error("single '}' is not allowed in f-string");
+                    return LEX_ERROR;
+                }
+<FSTR_SQ>\\(\r\n|\r|\n) { lex_lineno++; lex_col = 1; }
+<FSTR_SQ>\\[^{}\r\n] { lex_col += 2; yylval.sval = ast_strdup(yytext); return FSTRING_MIDDLE; }
+<FSTR_SQ>\\     { lex_col++; yylval.sval = ast_strdup("\\"); return FSTRING_MIDDLE; }
+<FSTR_SQ>\r\n|\r|\n {
+                    lex_error("unterminated f-string literal");
+                    lex_lineno++;
+                    lex_col = 1;
+                    if (fstr_top >= 0) fstr_top--;
+                    BEGIN(INITIAL);
+                    return LEX_ERROR;
+                }
+<FSTR_SQ>[^\'\\{}\r\n]+ {
+                    lex_col += yyleng;
+                    yylval.sval = ast_strdup(yytext);
+                    return FSTRING_MIDDLE;
+                }
+
+<FSTR_TDQ>\"\"\" {
+                    lex_col += 3;
+                    if (fstr_top >= 0) fstr_top--;
+                    BEGIN(INITIAL);
+                    return FSTRING_END;
+                }
+<FSTR_TDQ>"{"   {
+                    lex_col++;
+                    paren_depth++;
+                    BEGIN(INITIAL);
+                    return '{';
+                }
+<FSTR_TDQ>"{{"  { lex_col += 2; yylval.sval = ast_strdup("{"); return FSTRING_MIDDLE; }
+<FSTR_TDQ>"}}"  { lex_col += 2; yylval.sval = ast_strdup("}"); return FSTRING_MIDDLE; }
+<FSTR_TDQ>"}"   {
+                    lex_col++;
+                    lex_error("single '}' is not allowed in f-string");
+                    return LEX_ERROR;
+                }
+<FSTR_TDQ>\\[^{}\r\n] { lex_col += 2; yylval.sval = ast_strdup(yytext); return FSTRING_MIDDLE; }
+<FSTR_TDQ>\\    { lex_col++; yylval.sval = ast_strdup("\\"); return FSTRING_MIDDLE; }
+<FSTR_TDQ>\r\n|\r|\n {
+                    lex_lineno++;
+                    lex_col = 1;
+                    yylval.sval = ast_strdup("\n");
+                    return FSTRING_MIDDLE;
+                }
+<FSTR_TDQ>[^\"\\{}\r\n]+ {
+                    lex_col += yyleng;
+                    yylval.sval = ast_strdup(yytext);
+                    return FSTRING_MIDDLE;
+                }
+<FSTR_TDQ>\"    { lex_col++; yylval.sval = ast_strdup("\""); return FSTRING_MIDDLE; }
+
+<FSTR_TSQ>"'''" {
+                    lex_col += 3;
+                    if (fstr_top >= 0) fstr_top--;
+                    BEGIN(INITIAL);
+                    return FSTRING_END;
+                }
+<FSTR_TSQ>"{"   {
+                    lex_col++;
+                    paren_depth++;
+                    BEGIN(INITIAL);
+                    return '{';
+                }
+<FSTR_TSQ>"{{"  { lex_col += 2; yylval.sval = ast_strdup("{"); return FSTRING_MIDDLE; }
+<FSTR_TSQ>"}}"  { lex_col += 2; yylval.sval = ast_strdup("}"); return FSTRING_MIDDLE; }
+<FSTR_TSQ>"}"   {
+                    lex_col++;
+                    lex_error("single '}' is not allowed in f-string");
+                    return LEX_ERROR;
+                }
+<FSTR_TSQ>\\[^{}\r\n] { lex_col += 2; yylval.sval = ast_strdup(yytext); return FSTRING_MIDDLE; }
+<FSTR_TSQ>\\    { lex_col++; yylval.sval = ast_strdup("\\"); return FSTRING_MIDDLE; }
+<FSTR_TSQ>\r\n|\r|\n {
+                    lex_lineno++;
+                    lex_col = 1;
+                    yylval.sval = ast_strdup("\n");
+                    return FSTRING_MIDDLE;
+                }
+<FSTR_TSQ>[^\'\\{}\r\n]+ {
+                    lex_col += yyleng;
+                    yylval.sval = ast_strdup(yytext);
+                    return FSTRING_MIDDLE;
+                }
+<FSTR_TSQ>\'    { lex_col++; yylval.sval = ast_strdup("'"); return FSTRING_MIDDLE; }
+
+ /* ========== PEP 701 Format Spec Mode (<FSTR_SPEC>) ========== */
+<FSTR_SPEC>"{"  {
+                    lex_col++;
+                    paren_depth++;
+                    BEGIN(INITIAL);
+                    return '{';
+                }
+<FSTR_SPEC>"}"  {
+                    lex_col++;
+                    if (fstr_top >= 0) fstr_top--;
+                    if (paren_depth > 0) paren_depth--;
+                    if (fstr_top >= 0) {
+                        switch (fstr_stack[fstr_top].kind) {
+                        case FCTX_DQ:   BEGIN(FSTR_DQ); break;
+                        case FCTX_SQ:   BEGIN(FSTR_SQ); break;
+                        case FCTX_TDQ:  BEGIN(FSTR_TDQ); break;
+                        case FCTX_TSQ:  BEGIN(FSTR_TSQ); break;
+                        case FCTX_SPEC: BEGIN(FSTR_SPEC); break;
+                        }
+                    } else {
+                        BEGIN(INITIAL);
+                    }
+                    return '}';
+                }
+<FSTR_SPEC>\r\n|\r|\n {
+                    lex_lineno++;
+                    lex_col = 1;
+                    if (!fstr_enclosing_is_triple()) {
+                        lex_error("unterminated f-string format spec");
+                        BEGIN(INITIAL);
+                        return LEX_ERROR;
+                    }
+                    yylval.sval = ast_strdup("\n");
+                    return FSTRING_MIDDLE;
+                }
+<FSTR_SPEC>[^{}\r\n]+ {
+                    lex_col += yyleng;
+                    yylval.sval = ast_strdup(yytext);
+                    return FSTRING_MIDDLE;
+                }
+
+ /* ========== Non-F-String Literals (must precede {ID}) ========== */
 {STRPREFIX}?\"\"\" {
                     lex_col += yyleng;
                     string_state = 3;
                     string_start_line = lex_lineno;
-                    string_is_raw = prefix_is_raw(yytext);
                     BEGIN(STRING_TDQ);
                     yymore();
                 }
@@ -273,7 +516,6 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     lex_col += yyleng;
                     string_state = 4;
                     string_start_line = lex_lineno;
-                    string_is_raw = prefix_is_raw(yytext);
                     BEGIN(STRING_TSQ);
                     yymore();
                 }
@@ -281,7 +523,6 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     lex_col += yyleng;
                     string_state = 1;
                     string_start_line = lex_lineno;
-                    string_is_raw = prefix_is_raw(yytext);
                     BEGIN(STRING_DQ);
                     yymore();
                 }
@@ -289,7 +530,6 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     lex_col += yyleng;
                     string_state = 2;
                     string_start_line = lex_lineno;
-                    string_is_raw = prefix_is_raw(yytext);
                     BEGIN(STRING_SQ);
                     yymore();
                 }
@@ -298,14 +538,10 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     lex_col += yyleng;
                     string_state = 0;
                     BEGIN(INITIAL);
-                    yylval.sval = strdup(yytext);
+                    yylval.sval = ast_strdup(yytext);
                     return STRING;
                 }
-<STRING_DQ>\\(\r\n|\r|\n) {
-                    lex_lineno++;
-                    lex_col = 1;
-                    yymore();
-                }
+<STRING_DQ>\\(\r\n|\r|\n) { lex_lineno++; lex_col = 1; yymore(); }
 <STRING_DQ>\\.  { lex_col += 2; yymore(); }
 <STRING_DQ>\r\n|\r|\n {
                     lex_error("unterminated string literal");
@@ -321,14 +557,10 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     lex_col += yyleng;
                     string_state = 0;
                     BEGIN(INITIAL);
-                    yylval.sval = strdup(yytext);
+                    yylval.sval = ast_strdup(yytext);
                     return STRING;
                 }
-<STRING_SQ>\\(\r\n|\r|\n) {
-                    lex_lineno++;
-                    lex_col = 1;
-                    yymore();
-                }
+<STRING_SQ>\\(\r\n|\r|\n) { lex_lineno++; lex_col = 1; yymore(); }
 <STRING_SQ>\\.  { lex_col += 2; yymore(); }
 <STRING_SQ>\r\n|\r|\n {
                     lex_error("unterminated string literal");
@@ -344,7 +576,7 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     lex_col += 3;
                     string_state = 0;
                     BEGIN(INITIAL);
-                    yylval.sval = strdup(yytext);
+                    yylval.sval = ast_strdup(yytext);
                     return STRING;
                 }
 <STRING_TDQ>\\. { lex_col += 2; yymore(); }
@@ -355,7 +587,7 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                     lex_col += 3;
                     string_state = 0;
                     BEGIN(INITIAL);
-                    yylval.sval = strdup(yytext);
+                    yylval.sval = ast_strdup(yytext);
                     return STRING;
                 }
 <STRING_TSQ>\\. { lex_col += 2; yymore(); }
@@ -365,7 +597,7 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
  /* ========== Identifiers (PEP 3131 UTF-8) ========== */
 {ID}            {
                     lex_col += yyleng;
-                    yylval.sval = strdup(yytext);
+                    yylval.sval = ast_strdup(yytext);
                     return NAME;
                 }
 
@@ -439,11 +671,33 @@ STRPREFIX       ([fFrRbBuU]|[fF][rR]|[rR][fF]|[bB][rR]|[rR][bB])
                         lex_error("unmatched '}'");
                         return LEX_ERROR;
                     }
+                    if (fstr_top >= 0 &&
+                        paren_depth == fstr_stack[fstr_top].saved_paren_depth + 1) {
+                        paren_depth--;
+                        switch (fstr_stack[fstr_top].kind) {
+                        case FCTX_DQ:   BEGIN(FSTR_DQ); break;
+                        case FCTX_SQ:   BEGIN(FSTR_SQ); break;
+                        case FCTX_TDQ:  BEGIN(FSTR_TDQ); break;
+                        case FCTX_TSQ:  BEGIN(FSTR_TSQ); break;
+                        case FCTX_SPEC: BEGIN(FSTR_SPEC); break;
+                        }
+                        return '}';
+                    }
                     paren_depth--;
                     return '}';
                 }
 
-[+\-*/%@&|^~<>=:,;.] {
+":"             {
+                    lex_col++;
+                    if (fstr_top >= 0 &&
+                        paren_depth == fstr_stack[fstr_top].saved_paren_depth + 1) {
+                        fstr_push(FCTX_SPEC, fstr_enclosing_is_triple() != 0);
+                        BEGIN(FSTR_SPEC);
+                    }
+                    return ':';
+                }
+
+[+\-*/%@&|^~<>=,;!.] {
                     lex_col++;
                     return (unsigned char)yytext[0];
                 }
@@ -479,16 +733,14 @@ int yywrap(void) {
     return 1;
 }
 
-/*
- * Token-queue wrapper implementing Python's logical-line INDENT/DEDENT
- * and EOF synthesis on top of pure POSIX yylex_raw().
- */
-int yylex(void) {
-    if (!queue_empty()) {
-        QueuedTok q = queue_pop();
-        yylval = q.lval;
-        return q.tok;
-    }
+/* ========== Layer 1: Indentation & EOF Token Synthesizer ========== */
+
+static QueuedTok next_indented_tok(void) {
+    QueuedTok out;
+    memset(&out, 0, sizeof(out));
+
+    if (!queue_empty())
+        return queue_pop();
 
     int tok = yylex_raw();
     YYSTYPE saved_lval = yylval;
@@ -499,18 +751,26 @@ int yylex(void) {
 
     if (tok == 0) {
         if (eof_flushed)
-            return 0;
+            return out;
         eof_flushed = true;
 
-        if (string_state != 0) {
+        if (string_state != 0 || fstr_top >= 0) {
+            int line = (fstr_top >= 0)
+                ? fstr_stack[fstr_top].start_line : string_start_line;
             lex_errors++;
             fprintf(stderr, "%s:%d:1: error: unterminated string at EOF\n",
-                    lex_filename, string_start_line);
-            return LEX_ERROR;
+                    lex_filename, line);
+            out.tok = LEX_ERROR;
+            out.lineno = line;
+            out.col = 1;
+            return out;
         }
         if (paren_depth > 0) {
             lex_error("unclosed bracket at EOF");
-            return LEX_ERROR;
+            out.tok = LEX_ERROR;
+            out.lineno = saved_line;
+            out.col = saved_col;
+            return out;
         }
         if (line_has_tokens) {
             queue_push(NEWLINE, zero_lval, saved_line, saved_col);
@@ -521,9 +781,7 @@ int yylex(void) {
             queue_push(DEDENT, zero_lval, saved_line, saved_col);
         }
         queue_push(ENDMARKER, zero_lval, saved_line, saved_col);
-        QueuedTok q = queue_pop();
-        yylval = q.lval;
-        return q.tok;
+        return queue_pop();
     }
 
     if (have_pending_indent) {
@@ -531,7 +789,10 @@ int yylex(void) {
         if (pending_indent > indent_stack[indent_top]) {
             if (indent_top + 1 >= MAX_INDENT) {
                 lex_error("indentation depth limit exceeded");
-                return LEX_ERROR;
+                out.tok = LEX_ERROR;
+                out.lineno = saved_line;
+                out.col = saved_col;
+                return out;
             }
             indent_stack[++indent_top] = pending_indent;
             queue_push(INDENT, zero_lval, saved_line, saved_col);
@@ -543,43 +804,215 @@ int yylex(void) {
             }
             if (pending_indent != indent_stack[indent_top]) {
                 lex_error("inconsistent dedent level");
-                if (tok == NAME || tok == STRING)
-                    free(saved_lval.sval);
-                return LEX_ERROR;
+                out.tok = LEX_ERROR;
+                out.lineno = saved_line;
+                out.col = saved_col;
+                return out;
             }
         }
         if (!queue_empty()) {
             queue_push(tok, saved_lval, saved_line, saved_col);
-            if (tok == NEWLINE)
-                line_has_tokens = false;
-            else
-                line_has_tokens = true;
-            QueuedTok q = queue_pop();
-            yylval = q.lval;
-            return q.tok;
+            line_has_tokens = (tok != NEWLINE);
+            return queue_pop();
         }
     }
 
-    if (tok == NEWLINE)
-        line_has_tokens = false;
-    else
-        line_has_tokens = true;
-    yylval = saved_lval;
-    return tok;
+    line_has_tokens = (tok != NEWLINE);
+    out.tok = tok;
+    out.lval = saved_lval;
+    out.lineno = saved_line;
+    out.col = saved_col;
+    return out;
+}
+
+/* ========== Layer 2: Soft-Keyword Classifier (match / case / type) ========== */
+
+static QueuedTok *la_buf = NULL;
+static size_t la_head = 0;
+static size_t la_tail = 0;
+static size_t la_cap = 0;
+
+static void la_push(QueuedTok q) {
+    if (la_tail == la_cap) {
+        if (la_head > 0) {
+            size_t count = la_tail - la_head;
+            memmove(la_buf, la_buf + la_head, count * sizeof(QueuedTok));
+            la_head = 0;
+            la_tail = count;
+        }
+        if (la_tail == la_cap) {
+            la_cap = la_cap ? la_cap * 2 : 64;
+            la_buf = (QueuedTok *)realloc(la_buf, la_cap * sizeof(QueuedTok));
+            if (!la_buf) {
+                fprintf(stderr, "Out of memory\n");
+                exit(1);
+            }
+        }
+    }
+    la_buf[la_tail++] = q;
+}
+
+static size_t la_count(void) {
+    return la_tail - la_head;
+}
+
+static QueuedTok la_peek(size_t idx) {
+    while (la_count() <= idx) {
+        QueuedTok q = next_indented_tok();
+        la_push(q);
+        if (q.tok == 0 || q.tok == ENDMARKER)
+            break;
+    }
+    if (la_head + idx >= la_tail) {
+        QueuedTok empty;
+        memset(&empty, 0, sizeof(empty));
+        return empty;
+    }
+    return la_buf[la_head + idx];
+}
+
+static QueuedTok la_pop(void) {
+    if (la_count() == 0)
+        return next_indented_tok();
+    QueuedTok q = la_buf[la_head++];
+    if (la_head == la_tail) {
+        la_head = 0;
+        la_tail = 0;
+    }
+    return q;
+}
+
+static void la_free(void) {
+    free(la_buf);
+    la_buf = NULL;
+    la_head = 0;
+    la_tail = 0;
+    la_cap = 0;
+}
+
+static bool is_augassign_tok(int tok) {
+    switch (tok) {
+    case PLUSEQ: case MINUSEQ: case STAREQ: case SLASHEQ:
+    case PERCENTEQ: case AMPEQ: case BAREQ: case CARETEQ:
+    case LSHIFTEQ: case RSHIFTEQ: case STARSTAREQ:
+    case SLASHSLASHEQ: case ATEQ:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool at_line_start = true;
+static bool at_stmt_start = true;
+static int emit_paren_depth = 0;
+static int emit_indent_depth = 0;
+static int match_indent_stack[MAX_INDENT];
+static int match_indent_top = 0;
+static bool pending_match_indent = false;
+
+static bool lookahead_is_match_header(void) {
+    QueuedTok first = la_peek(0);
+    if (first.tok == 0 || first.tok == NEWLINE || first.tok == ';' ||
+        first.tok == ':' || first.tok == '=' || is_augassign_tok(first.tok)) {
+        return false;
+    }
+    int last_tok = first.tok;
+    for (size_t i = 0; ; i++) {
+        QueuedTok q = la_peek(i);
+        if (q.tok == NEWLINE)
+            return last_tok == ':';
+        if (q.tok == 0 || q.tok == ENDMARKER || q.tok == LEX_ERROR)
+            return false;
+        last_tok = q.tok;
+    }
+}
+
+int yylex(void) {
+    QueuedTok q = la_pop();
+
+    if (q.tok == NAME && q.lval.sval != NULL) {
+        if (at_stmt_start && strcmp(q.lval.sval, "type") == 0) {
+            QueuedTok t1 = la_peek(0);
+            QueuedTok t2 = la_peek(1);
+            if (t1.tok == NAME && (t2.tok == '=' || t2.tok == '[')) {
+                q.tok = KW_TYPE;
+            }
+        } else if (at_line_start && strcmp(q.lval.sval, "match") == 0) {
+            if (lookahead_is_match_header()) {
+                q.tok = KW_MATCH;
+                pending_match_indent = true;
+            }
+        } else if (at_line_start && strcmp(q.lval.sval, "case") == 0 &&
+                   match_indent_top > 0 &&
+                   emit_indent_depth ==
+                       match_indent_stack[match_indent_top - 1]) {
+            q.tok = KW_CASE;
+        }
+    }
+
+    if (q.tok == '(' || q.tok == '[' || q.tok == '{') {
+        emit_paren_depth++;
+    } else if (q.tok == ')' || q.tok == ']' || q.tok == '}') {
+        if (emit_paren_depth > 0)
+            emit_paren_depth--;
+    }
+
+    if (q.tok == INDENT) {
+        emit_indent_depth++;
+        if (pending_match_indent) {
+            if (match_indent_top < MAX_INDENT)
+                match_indent_stack[match_indent_top++] = emit_indent_depth;
+            pending_match_indent = false;
+        }
+        at_line_start = true;
+        at_stmt_start = true;
+    } else if (q.tok == DEDENT) {
+        if (emit_indent_depth > 0)
+            emit_indent_depth--;
+        while (match_indent_top > 0 &&
+               emit_indent_depth < match_indent_stack[match_indent_top - 1]) {
+            match_indent_top--;
+        }
+        at_line_start = true;
+        at_stmt_start = true;
+    } else if (q.tok == NEWLINE) {
+        at_line_start = true;
+        at_stmt_start = true;
+    } else if (q.tok == ';') {
+        at_line_start = false;
+        at_stmt_start = true;
+    } else if (q.tok == ':' && emit_paren_depth == 0) {
+        at_line_start = false;
+        at_stmt_start = true;
+    } else {
+        at_line_start = false;
+        at_stmt_start = false;
+    }
+
+    yylval = q.lval;
+    lex_lineno = q.lineno;
+    lex_col = q.col;
+    return q.tok;
 }
 
 static const char *token_name(int tok) {
     switch (tok) {
-    case NAME:      return "NAME";
-    case STRING:    return "STRING";
-    case NUMBER:    return "NUMBER";
-    case FLOAT_NUM: return "FLOAT_NUM";
-    case IMAG_NUM:  return "IMAG_NUM";
-    case NEWLINE:   return "NEWLINE";
-    case INDENT:    return "INDENT";
-    case DEDENT:    return "DEDENT";
-    case ENDMARKER: return "ENDMARKER";
-    case LEX_ERROR: return "LEX_ERROR";
+    case NAME:           return "NAME";
+    case STRING:         return "STRING";
+    case FSTRING_START:  return "FSTRING_START";
+    case FSTRING_MIDDLE: return "FSTRING_MIDDLE";
+    case FSTRING_END:    return "FSTRING_END";
+    case NUMBER:         return "NUMBER";
+    case FLOAT_NUM:      return "FLOAT_NUM";
+    case IMAG_NUM:       return "IMAG_NUM";
+    case NEWLINE:        return "NEWLINE";
+    case INDENT:         return "INDENT";
+    case DEDENT:         return "DEDENT";
+    case ENDMARKER:      return "ENDMARKER";
+    case KW_MATCH:       return "KW_MATCH";
+    case KW_CASE:        return "KW_CASE";
+    case KW_TYPE:        return "KW_TYPE";
+    case LEX_ERROR:      return "LEX_ERROR";
     default:
         if (tok >= 32 && tok < 127)
             return "PUNCT";
@@ -637,9 +1070,9 @@ int main(int argc, char **argv) {
         int tok;
         while ((tok = yylex()) != 0) {
             printf("%d:%d\t%s\n", lex_lineno, lex_col, token_name(tok));
-            if (tok == NAME || tok == STRING)
-                free(yylval.sval);
         }
+        la_free();
+        ast_free_all();
         if (fp)
             fclose(fp);
         return lex_errors ? 1 : 0;
@@ -654,6 +1087,7 @@ int main(int argc, char **argv) {
             ast_print_dot(parsed_ast, stdout);
     }
 
+    la_free();
     ast_free(parsed_ast);
     if (fp)
         fclose(fp);

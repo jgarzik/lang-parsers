@@ -1,5 +1,5 @@
 /*
- * ast.c - Python 3.9 AST implementation, memory cleanup, and printers
+ * ast.c - Python 3.12 AST implementation, arena cleanup, and printers
  */
 
 #include <stdio.h>
@@ -7,38 +7,89 @@
 #include <string.h>
 #include "ast.h"
 
+/* ========== Arena Allocator ========== */
+
+#define ARENA_SLAB_SIZE (64 * 1024)
+
+typedef struct ArenaSlab {
+    struct ArenaSlab *next;
+    size_t used;
+    size_t cap;
+    char data[1];
+} ArenaSlab;
+
+static ArenaSlab *arena_head = NULL;
+static AstList *all_lists = NULL;
+
+static void *arena_alloc(size_t size) {
+    size_t aligned = (size + 7u) & ~7u;
+    if (!arena_head || arena_head->used + aligned > arena_head->cap) {
+        size_t cap = aligned > ARENA_SLAB_SIZE ? aligned : ARENA_SLAB_SIZE;
+        ArenaSlab *slab = (ArenaSlab *)malloc(sizeof(ArenaSlab) + cap);
+        if (!slab) {
+            fprintf(stderr, "Out of memory\n");
+            exit(1);
+        }
+        slab->next = arena_head;
+        slab->used = 0;
+        slab->cap = cap;
+        arena_head = slab;
+    }
+    void *ptr = arena_head->data + arena_head->used;
+    arena_head->used += aligned;
+    memset(ptr, 0, aligned);
+    return ptr;
+}
+
+char *ast_strdup(const char *s) {
+    if (!s)
+        return NULL;
+    size_t len = strlen(s) + 1;
+    char *copy = (char *)arena_alloc(len);
+    memcpy(copy, s, len);
+    return copy;
+}
+
+void ast_free_all(void) {
+    for (AstList *l = all_lists; l != NULL; l = l->next_alloc) {
+        free(l->items);
+        l->items = NULL;
+    }
+    all_lists = NULL;
+
+    ArenaSlab *slab = arena_head;
+    while (slab) {
+        ArenaSlab *next = slab->next;
+        free(slab);
+        slab = next;
+    }
+    arena_head = NULL;
+}
+
+void ast_free(AstNode *node) {
+    (void)node;
+    ast_free_all();
+}
+
 /* ========== Allocation Helpers ========== */
 
 static AstNode *alloc_node(AstKind kind) {
-    AstNode *n = (AstNode *)calloc(1, sizeof(AstNode));
-    if (!n) {
-        fprintf(stderr, "Out of memory\n");
-        exit(1);
-    }
+    AstNode *n = (AstNode *)arena_alloc(sizeof(AstNode));
     n->kind = kind;
     n->lineno = lex_lineno;
     return n;
 }
 
 static char *dup_str(const char *s) {
-    if (!s)
-        return NULL;
-    char *copy = strdup(s);
-    if (!copy) {
-        fprintf(stderr, "Out of memory\n");
-        exit(1);
-    }
-    return copy;
+    return ast_strdup(s);
 }
 
 /* ========== List Functions ========== */
 
 AstList *ast_list_new(void) {
-    AstList *l = (AstList *)calloc(1, sizeof(AstList));
-    if (!l) {
-        fprintf(stderr, "Out of memory\n");
-        exit(1);
-    }
+    AstList *l = (AstList *)arena_alloc(sizeof(AstList));
+    l->next_alloc = all_lists;
+    all_lists = l;
     return l;
 }
 
@@ -75,17 +126,12 @@ AstList *ast_list_single(AstNode *node) {
 }
 
 void ast_list_free(AstList *list) {
-    if (!list)
-        return;
-    for (int i = 0; i < list->count; i++)
-        ast_free(list->items[i]);
-    free(list->items);
-    free(list);
+    (void)list;
 }
 
 /* ========== Helper Functions ========== */
 
-/* Apply trailers (calls, subscripts, attributes) and free temporary wrappers. */
+/* Apply trailers (calls, subscripts, attributes) to an atom expression. */
 AstNode *ast_apply_trailers(AstNode *atom, AstList *trailers) {
     AstNode *result = atom;
     if (!trailers)
@@ -95,19 +141,11 @@ AstNode *ast_apply_trailers(AstNode *atom, AstList *trailers) {
         switch (t->kind) {
         case AST_TRAILER_CALL:
             result = ast_call(result, t->data.trailer_call.args);
-            t->data.trailer_call.args = NULL;
             break;
         case AST_TRAILER_SUBSCRIPT: {
             AstList *sl = t->data.trailer_subscript.slice;
-            AstNode *idx;
-            if (sl && sl->count == 1) {
-                idx = sl->items[0];
-                sl->items[0] = NULL;
-                ast_list_free(sl);
-            } else {
-                idx = ast_tuple(sl);
-            }
-            t->data.trailer_subscript.slice = NULL;
+            AstNode *idx = (sl && sl->count == 1)
+                ? sl->items[0] : ast_tuple(sl);
             result = ast_subscript(result, idx);
             break;
         }
@@ -117,10 +155,7 @@ AstNode *ast_apply_trailers(AstNode *atom, AstList *trailers) {
         default:
             break;
         }
-        ast_free(t);
     }
-    free(trailers->items);
-    free(trailers);
     return result;
 }
 
@@ -200,12 +235,8 @@ AstNode *ast_compare_new(AstNode *left, Operator op, AstNode *right) {
     n->data.compare.left = left;
     n->data.compare.comparators = ast_list_single(right);
     n->data.compare.op_cap = 4;
-    n->data.compare.ops = (Operator *)malloc(
+    n->data.compare.ops = (Operator *)arena_alloc(
         (size_t)n->data.compare.op_cap * sizeof(Operator));
-    if (!n->data.compare.ops) {
-        fprintf(stderr, "Out of memory\n");
-        exit(1);
-    }
     n->data.compare.ops[0] = op;
     n->data.compare.op_count = 1;
     return n;
@@ -216,12 +247,10 @@ AstNode *ast_compare_append(AstNode *cmp, Operator op, AstNode *right) {
         return ast_compare_new(cmp, op, right);
     if (cmp->data.compare.op_count >= cmp->data.compare.op_cap) {
         int new_cap = cmp->data.compare.op_cap * 2;
-        Operator *ops = (Operator *)realloc(
-            cmp->data.compare.ops, (size_t)new_cap * sizeof(Operator));
-        if (!ops) {
-            fprintf(stderr, "Out of memory\n");
-            exit(1);
-        }
+        Operator *ops = (Operator *)arena_alloc(
+            (size_t)new_cap * sizeof(Operator));
+        memcpy(ops, cmp->data.compare.ops,
+               (size_t)cmp->data.compare.op_count * sizeof(Operator));
         cmp->data.compare.ops = ops;
         cmp->data.compare.op_cap = new_cap;
     }
@@ -527,6 +556,16 @@ AstNode *ast_try(AstNode *body, AstList *handlers,
     return n;
 }
 
+AstNode *ast_try_star(AstNode *body, AstList *handlers,
+                      AstNode *orelse, AstNode *finalbody) {
+    AstNode *n = alloc_node(AST_TRY_STAR);
+    n->data.try_stmt.body = body;
+    n->data.try_stmt.handlers = handlers;
+    n->data.try_stmt.orelse = orelse;
+    n->data.try_stmt.finalbody = finalbody;
+    return n;
+}
+
 AstNode *ast_except(AstNode *type, const char *name, AstNode *body) {
     AstNode *n = alloc_node(AST_EXCEPT);
     n->data.except.type = type;
@@ -549,21 +588,137 @@ AstNode *ast_withitem(AstNode *context, AstNode *var) {
     return n;
 }
 
-AstNode *ast_funcdef(const char *name, AstList *params,
+AstNode *ast_funcdef(const char *name, AstList *type_params, AstList *params,
                      AstNode *returns, AstNode *body) {
     AstNode *n = alloc_node(AST_FUNCDEF);
     n->data.funcdef.name = dup_str(name);
+    n->data.funcdef.type_params = type_params;
     n->data.funcdef.params = params ? params : ast_list_new();
     n->data.funcdef.returns = returns;
     n->data.funcdef.body = body;
     return n;
 }
 
-AstNode *ast_classdef(const char *name, AstList *bases, AstNode *body) {
+AstNode *ast_classdef(const char *name, AstList *type_params,
+                      AstList *bases, AstNode *body) {
     AstNode *n = alloc_node(AST_CLASSDEF);
     n->data.classdef.name = dup_str(name);
+    n->data.classdef.type_params = type_params;
     n->data.classdef.bases = bases;
     n->data.classdef.body = body;
+    return n;
+}
+
+AstNode *ast_joinedstr(AstList *values) {
+    AstNode *n = alloc_node(AST_JOINEDSTR);
+    n->data.joinedstr.values = values ? values : ast_list_new();
+    return n;
+}
+
+AstNode *ast_formattedvalue(AstNode *value, char conversion,
+                            int debug_eq, AstNode *format_spec) {
+    AstNode *n = alloc_node(AST_FORMATTEDVALUE);
+    n->data.formattedvalue.value = value;
+    n->data.formattedvalue.conversion = conversion;
+    n->data.formattedvalue.debug_eq = debug_eq;
+    n->data.formattedvalue.format_spec = format_spec;
+    return n;
+}
+
+AstNode *ast_typealias(const char *name, AstList *type_params, AstNode *value) {
+    AstNode *n = alloc_node(AST_TYPEALIAS);
+    n->data.typealias.name = dup_str(name);
+    n->data.typealias.type_params = type_params;
+    n->data.typealias.value = value;
+    return n;
+}
+
+AstNode *ast_typevar(const char *name, AstNode *bound) {
+    AstNode *n = alloc_node(AST_TYPEVAR);
+    n->data.typeparam.name = dup_str(name);
+    n->data.typeparam.bound = bound;
+    return n;
+}
+
+AstNode *ast_typevartuple(const char *name) {
+    AstNode *n = alloc_node(AST_TYPEVARTUPLE);
+    n->data.typeparam.name = dup_str(name);
+    return n;
+}
+
+AstNode *ast_paramspec(const char *name) {
+    AstNode *n = alloc_node(AST_PARAMSPEC);
+    n->data.typeparam.name = dup_str(name);
+    return n;
+}
+
+AstNode *ast_match(AstNode *subject, AstList *cases) {
+    AstNode *n = alloc_node(AST_MATCH);
+    n->data.match_stmt.subject = subject;
+    n->data.match_stmt.cases = cases ? cases : ast_list_new();
+    return n;
+}
+
+AstNode *ast_match_case(AstNode *pattern, AstNode *guard, AstNode *body) {
+    AstNode *n = alloc_node(AST_MATCH_CASE);
+    n->data.match_case.pattern = pattern;
+    n->data.match_case.guard = guard;
+    n->data.match_case.body = body;
+    return n;
+}
+
+AstNode *ast_match_value(AstNode *value) {
+    AstNode *n = alloc_node(AST_MATCH_VALUE);
+    n->data.expr_stmt.value = value;
+    return n;
+}
+
+AstNode *ast_match_singleton(AstNode *value) {
+    AstNode *n = alloc_node(AST_MATCH_SINGLETON);
+    n->data.expr_stmt.value = value;
+    return n;
+}
+
+AstNode *ast_match_sequence(AstList *patterns) {
+    AstNode *n = alloc_node(AST_MATCH_SEQUENCE);
+    n->data.list.elts = patterns ? patterns : ast_list_new();
+    return n;
+}
+
+AstNode *ast_match_mapping(AstList *keys, AstList *patterns, const char *rest) {
+    AstNode *n = alloc_node(AST_MATCH_MAPPING);
+    n->data.match_mapping.keys = keys ? keys : ast_list_new();
+    n->data.match_mapping.patterns = patterns ? patterns : ast_list_new();
+    n->data.match_mapping.rest = dup_str(rest);
+    return n;
+}
+
+AstNode *ast_match_class(AstNode *cls, AstList *patterns,
+                         AstList *kwd_attrs, AstList *kwd_patterns) {
+    AstNode *n = alloc_node(AST_MATCH_CLASS);
+    n->data.match_class.cls = cls;
+    n->data.match_class.patterns = patterns;
+    n->data.match_class.kwd_attrs = kwd_attrs;
+    n->data.match_class.kwd_patterns = kwd_patterns;
+    return n;
+}
+
+AstNode *ast_match_star(const char *name) {
+    AstNode *n = alloc_node(AST_MATCH_STAR);
+    n->data.name.id = dup_str(name);
+    return n;
+}
+
+AstNode *ast_match_as(AstNode *pattern, const char *name) {
+    AstNode *n = alloc_node(AST_MATCH_AS);
+    n->data.match_as.pattern = pattern;
+    n->data.match_as.name = dup_str(name);
+    return n;
+}
+
+AstNode *ast_match_or(AstList *patterns) {
+    AstNode *n = alloc_node(AST_MATCH_OR);
+    n->data.list.elts = patterns ? patterns : ast_list_new();
     return n;
 }
 
@@ -658,250 +813,6 @@ AstNode *ast_stmtlist(AstList *stmts) {
     return n;
 }
 
-/* ========== Memory Cleanup ========== */
-
-void ast_free(AstNode *node) {
-    if (!node)
-        return;
-
-    switch (node->kind) {
-    case AST_INT:
-    case AST_FLOAT:
-    case AST_COMPLEX:
-    case AST_BOOL:
-    case AST_NONE:
-    case AST_ELLIPSIS:
-    case AST_PASS:
-    case AST_BREAK:
-    case AST_CONTINUE:
-    case AST_PARAM_POSONLY:
-        break;
-    case AST_STRING:
-        free(node->data.str_val);
-        break;
-    case AST_NAME:
-        free(node->data.name.id);
-        break;
-    case AST_BINOP:
-        ast_free(node->data.binop.left);
-        ast_free(node->data.binop.right);
-        break;
-    case AST_UNARYOP:
-        ast_free(node->data.unaryop.operand);
-        break;
-    case AST_COMPARE:
-        ast_free(node->data.compare.left);
-        free(node->data.compare.ops);
-        ast_list_free(node->data.compare.comparators);
-        break;
-    case AST_BOOLOP:
-        ast_free(node->data.boolop.left);
-        ast_free(node->data.boolop.right);
-        break;
-    case AST_CALL:
-        ast_free(node->data.call.func);
-        ast_list_free(node->data.call.args);
-        break;
-    case AST_SUBSCRIPT:
-        ast_free(node->data.subscript.value);
-        ast_free(node->data.subscript.slice);
-        break;
-    case AST_ATTRIBUTE:
-        ast_free(node->data.attribute.value);
-        free(node->data.attribute.attr);
-        break;
-    case AST_SLICE:
-        ast_free(node->data.slice.lower);
-        ast_free(node->data.slice.upper);
-        ast_free(node->data.slice.step);
-        break;
-    case AST_LIST:
-    case AST_TUPLE:
-    case AST_SET:
-        ast_list_free(node->data.list.elts);
-        break;
-    case AST_DICT:
-        ast_list_free(node->data.dict.keys);
-        ast_list_free(node->data.dict.values);
-        break;
-    case AST_LISTCOMP:
-    case AST_SETCOMP:
-    case AST_GENEXP:
-        ast_free(node->data.comp.elt);
-        ast_free(node->data.comp.comp);
-        break;
-    case AST_DICTCOMP:
-        ast_free(node->data.dictcomp.key);
-        ast_free(node->data.dictcomp.value);
-        ast_free(node->data.dictcomp.comp);
-        break;
-    case AST_LAMBDA:
-        ast_list_free(node->data.lambda.params);
-        ast_free(node->data.lambda.body);
-        break;
-    case AST_IFEXP:
-        ast_free(node->data.ifexp.test);
-        ast_free(node->data.ifexp.body);
-        ast_free(node->data.ifexp.orelse);
-        break;
-    case AST_STARRED:
-    case AST_KWARG:
-        ast_free(node->data.starred.value);
-        break;
-    case AST_AWAIT:
-    case AST_YIELD:
-    case AST_YIELDFROM:
-        ast_free(node->data.awaityield.value);
-        break;
-    case AST_NAMEDEXPR:
-        ast_free(node->data.namedexpr.target);
-        ast_free(node->data.namedexpr.value);
-        break;
-    case AST_STRCONCAT:
-        ast_free(node->data.strconcat.left);
-        ast_free(node->data.strconcat.right);
-        break;
-    case AST_KEYWORD:
-        free(node->data.keyword.arg);
-        ast_free(node->data.keyword.value);
-        break;
-    case AST_EXPR_STMT:
-        ast_free(node->data.expr_stmt.value);
-        break;
-    case AST_ASSIGN:
-        ast_list_free(node->data.assign.targets);
-        ast_free(node->data.assign.value);
-        break;
-    case AST_AUGASSIGN:
-        ast_free(node->data.augassign.target);
-        ast_free(node->data.augassign.value);
-        break;
-    case AST_ANNASSIGN:
-        ast_free(node->data.annassign.target);
-        ast_free(node->data.annassign.annotation);
-        ast_free(node->data.annassign.value);
-        break;
-    case AST_DEL:
-        ast_list_free(node->data.del.targets);
-        break;
-    case AST_RETURN:
-        ast_free(node->data.ret.value);
-        break;
-    case AST_RAISE:
-        ast_free(node->data.raise.exc);
-        ast_free(node->data.raise.cause);
-        break;
-    case AST_GLOBAL:
-    case AST_NONLOCAL:
-        ast_list_free(node->data.globalnonlocal.names);
-        break;
-    case AST_ASSERT:
-        ast_free(node->data.assert_stmt.test);
-        ast_free(node->data.assert_stmt.msg);
-        break;
-    case AST_IMPORT:
-        ast_list_free(node->data.import.names);
-        break;
-    case AST_IMPORTFROM:
-        ast_free(node->data.importfrom.module);
-        ast_list_free(node->data.importfrom.names);
-        break;
-    case AST_ALIAS:
-        ast_free(node->data.alias.name);
-        free(node->data.alias.asname);
-        break;
-    case AST_IF:
-        ast_free(node->data.if_stmt.test);
-        ast_free(node->data.if_stmt.body);
-        ast_list_free(node->data.if_stmt.elifs);
-        ast_free(node->data.if_stmt.orelse);
-        break;
-    case AST_ELIF:
-        ast_free(node->data.elif.test);
-        ast_free(node->data.elif.body);
-        break;
-    case AST_WHILE:
-        ast_free(node->data.while_stmt.test);
-        ast_free(node->data.while_stmt.body);
-        ast_free(node->data.while_stmt.orelse);
-        break;
-    case AST_FOR:
-        ast_free(node->data.for_stmt.target);
-        ast_free(node->data.for_stmt.iter);
-        ast_free(node->data.for_stmt.body);
-        ast_free(node->data.for_stmt.orelse);
-        break;
-    case AST_TRY:
-        ast_free(node->data.try_stmt.body);
-        ast_list_free(node->data.try_stmt.handlers);
-        ast_free(node->data.try_stmt.orelse);
-        ast_free(node->data.try_stmt.finalbody);
-        break;
-    case AST_EXCEPT:
-        ast_free(node->data.except.type);
-        free(node->data.except.name);
-        ast_free(node->data.except.body);
-        break;
-    case AST_WITH:
-        ast_list_free(node->data.with_stmt.items);
-        ast_free(node->data.with_stmt.body);
-        break;
-    case AST_WITHITEM:
-        ast_free(node->data.withitem.context);
-        ast_free(node->data.withitem.var);
-        break;
-    case AST_FUNCDEF:
-        free(node->data.funcdef.name);
-        ast_list_free(node->data.funcdef.params);
-        ast_free(node->data.funcdef.returns);
-        ast_free(node->data.funcdef.body);
-        break;
-    case AST_CLASSDEF:
-        free(node->data.classdef.name);
-        ast_list_free(node->data.classdef.bases);
-        ast_free(node->data.classdef.body);
-        break;
-    case AST_DECORATED:
-        ast_list_free(node->data.decorated.decorators);
-        ast_free(node->data.decorated.def);
-        break;
-    case AST_ASYNC:
-        ast_free(node->data.async.stmt);
-        break;
-    case AST_PARAM:
-    case AST_PARAM_STAR:
-    case AST_PARAM_KWARGS:
-        free(node->data.param.name);
-        ast_free(node->data.param.annotation);
-        ast_free(node->data.param.default_val);
-        break;
-    case AST_COMPREHENSION:
-        ast_free(node->data.comprehension.target);
-        ast_free(node->data.comprehension.iter);
-        ast_free(node->data.comprehension.next);
-        break;
-    case AST_COMPIF:
-        ast_free(node->data.compif.test);
-        ast_free(node->data.compif.next);
-        break;
-    case AST_TRAILER_CALL:
-        ast_list_free(node->data.trailer_call.args);
-        break;
-    case AST_TRAILER_SUBSCRIPT:
-        ast_list_free(node->data.trailer_subscript.slice);
-        break;
-    case AST_TRAILER_ATTR:
-        free(node->data.trailer_attr.attr);
-        break;
-    case AST_MODULE:
-    case AST_STMTLIST:
-        ast_list_free(node->data.module.body);
-        break;
-    }
-
-    free(node);
-}
-
 /* ========== Name Tables ========== */
 
 const char *ast_kind_name(AstKind kind) {
@@ -940,6 +851,8 @@ const char *ast_kind_name(AstKind kind) {
     case AST_STRCONCAT:         return "STRCONCAT";
     case AST_KEYWORD:           return "KEYWORD";
     case AST_KWARG:             return "KWARG";
+    case AST_JOINEDSTR:         return "JOINEDSTR";
+    case AST_FORMATTEDVALUE:    return "FORMATTEDVALUE";
     case AST_EXPR_STMT:         return "EXPR_STMT";
     case AST_ASSIGN:            return "ASSIGN";
     case AST_AUGASSIGN:         return "AUGASSIGN";
@@ -961,6 +874,7 @@ const char *ast_kind_name(AstKind kind) {
     case AST_WHILE:             return "WHILE";
     case AST_FOR:               return "FOR";
     case AST_TRY:               return "TRY";
+    case AST_TRY_STAR:          return "TRY_STAR";
     case AST_EXCEPT:            return "EXCEPT";
     case AST_WITH:              return "WITH";
     case AST_WITHITEM:          return "WITHITEM";
@@ -972,6 +886,20 @@ const char *ast_kind_name(AstKind kind) {
     case AST_PARAM_STAR:        return "PARAM_STAR";
     case AST_PARAM_KWARGS:      return "PARAM_KWARGS";
     case AST_PARAM_POSONLY:     return "PARAM_POSONLY";
+    case AST_TYPEALIAS:         return "TYPEALIAS";
+    case AST_TYPEVAR:           return "TYPEVAR";
+    case AST_TYPEVARTUPLE:      return "TYPEVARTUPLE";
+    case AST_PARAMSPEC:         return "PARAMSPEC";
+    case AST_MATCH:             return "MATCH";
+    case AST_MATCH_CASE:        return "MATCH_CASE";
+    case AST_MATCH_VALUE:       return "MATCH_VALUE";
+    case AST_MATCH_SINGLETON:   return "MATCH_SINGLETON";
+    case AST_MATCH_SEQUENCE:    return "MATCH_SEQUENCE";
+    case AST_MATCH_MAPPING:     return "MATCH_MAPPING";
+    case AST_MATCH_CLASS:       return "MATCH_CLASS";
+    case AST_MATCH_STAR:        return "MATCH_STAR";
+    case AST_MATCH_AS:          return "MATCH_AS";
+    case AST_MATCH_OR:          return "MATCH_OR";
     case AST_COMPREHENSION:     return "COMPREHENSION";
     case AST_COMPIF:            return "COMPIF";
     case AST_TRAILER_CALL:      return "TRAILER_CALL";
@@ -1206,6 +1134,22 @@ void ast_print(AstNode *node, int indent) {
         printf(": %s\n", node->data.keyword.arg ? node->data.keyword.arg : "");
         ast_print(node->data.keyword.value, indent + 1);
         break;
+    case AST_JOINEDSTR:
+        printf("\n");
+        print_list(node->data.joinedstr.values, indent + 1);
+        break;
+    case AST_FORMATTEDVALUE:
+        if (node->data.formattedvalue.debug_eq)
+            printf(" (=)");
+        if (node->data.formattedvalue.conversion)
+            printf(" !%c", node->data.formattedvalue.conversion);
+        printf("\n");
+        ast_print(node->data.formattedvalue.value, indent + 1);
+        if (node->data.formattedvalue.format_spec) {
+            print_indent(indent + 1); printf("spec:\n");
+            ast_print(node->data.formattedvalue.format_spec, indent + 2);
+        }
+        break;
     case AST_EXPR_STMT:
         printf("\n");
         ast_print(node->data.expr_stmt.value, indent + 1);
@@ -1338,6 +1282,7 @@ void ast_print(AstNode *node, int indent) {
         }
         break;
     case AST_TRY:
+    case AST_TRY_STAR:
         printf("\n");
         print_indent(indent + 1); printf("body:\n");
         ast_print(node->data.try_stmt.body, indent + 2);
@@ -1385,6 +1330,11 @@ void ast_print(AstNode *node, int indent) {
         break;
     case AST_FUNCDEF:
         printf(": %s\n", node->data.funcdef.name ? node->data.funcdef.name : "");
+        if (node->data.funcdef.type_params &&
+            node->data.funcdef.type_params->count > 0) {
+            print_indent(indent + 1); printf("type_params:\n");
+            print_list(node->data.funcdef.type_params, indent + 2);
+        }
         if (node->data.funcdef.params && node->data.funcdef.params->count > 0) {
             print_indent(indent + 1); printf("params:\n");
             print_list(node->data.funcdef.params, indent + 2);
@@ -1399,12 +1349,112 @@ void ast_print(AstNode *node, int indent) {
     case AST_CLASSDEF:
         printf(": %s\n",
                node->data.classdef.name ? node->data.classdef.name : "");
+        if (node->data.classdef.type_params &&
+            node->data.classdef.type_params->count > 0) {
+            print_indent(indent + 1); printf("type_params:\n");
+            print_list(node->data.classdef.type_params, indent + 2);
+        }
         if (node->data.classdef.bases && node->data.classdef.bases->count > 0) {
             print_indent(indent + 1); printf("bases:\n");
             print_list(node->data.classdef.bases, indent + 2);
         }
         print_indent(indent + 1); printf("body:\n");
         ast_print(node->data.classdef.body, indent + 2);
+        break;
+    case AST_TYPEALIAS:
+        printf(": %s\n",
+               node->data.typealias.name ? node->data.typealias.name : "");
+        if (node->data.typealias.type_params &&
+            node->data.typealias.type_params->count > 0) {
+            print_indent(indent + 1); printf("type_params:\n");
+            print_list(node->data.typealias.type_params, indent + 2);
+        }
+        print_indent(indent + 1); printf("value:\n");
+        ast_print(node->data.typealias.value, indent + 2);
+        break;
+    case AST_TYPEVAR:
+        printf(": %s\n",
+               node->data.typeparam.name ? node->data.typeparam.name : "");
+        if (node->data.typeparam.bound) {
+            print_indent(indent + 1); printf("bound:\n");
+            ast_print(node->data.typeparam.bound, indent + 2);
+        }
+        break;
+    case AST_TYPEVARTUPLE:
+        printf(": *%s\n",
+               node->data.typeparam.name ? node->data.typeparam.name : "");
+        break;
+    case AST_PARAMSPEC:
+        printf(": **%s\n",
+               node->data.typeparam.name ? node->data.typeparam.name : "");
+        break;
+    case AST_MATCH:
+        printf("\n");
+        print_indent(indent + 1); printf("subject:\n");
+        ast_print(node->data.match_stmt.subject, indent + 2);
+        print_indent(indent + 1); printf("cases:\n");
+        print_list(node->data.match_stmt.cases, indent + 2);
+        break;
+    case AST_MATCH_CASE:
+        printf("\n");
+        print_indent(indent + 1); printf("pattern:\n");
+        ast_print(node->data.match_case.pattern, indent + 2);
+        if (node->data.match_case.guard) {
+            print_indent(indent + 1); printf("guard:\n");
+            ast_print(node->data.match_case.guard, indent + 2);
+        }
+        print_indent(indent + 1); printf("body:\n");
+        ast_print(node->data.match_case.body, indent + 2);
+        break;
+    case AST_MATCH_VALUE:
+    case AST_MATCH_SINGLETON:
+        printf("\n");
+        ast_print(node->data.expr_stmt.value, indent + 1);
+        break;
+    case AST_MATCH_SEQUENCE:
+    case AST_MATCH_OR:
+        printf("\n");
+        print_list(node->data.list.elts, indent + 1);
+        break;
+    case AST_MATCH_MAPPING:
+        if (node->data.match_mapping.rest)
+            printf(" (**%s)\n", node->data.match_mapping.rest);
+        else
+            printf("\n");
+        for (int i = 0; i < node->data.match_mapping.keys->count; i++) {
+            print_indent(indent + 1); printf("key:\n");
+            ast_print(node->data.match_mapping.keys->items[i], indent + 2);
+            print_indent(indent + 1); printf("pattern:\n");
+            ast_print(node->data.match_mapping.patterns->items[i], indent + 2);
+        }
+        break;
+    case AST_MATCH_CLASS:
+        printf("\n");
+        print_indent(indent + 1); printf("cls:\n");
+        ast_print(node->data.match_class.cls, indent + 2);
+        if (node->data.match_class.patterns &&
+            node->data.match_class.patterns->count > 0) {
+            print_indent(indent + 1); printf("patterns:\n");
+            print_list(node->data.match_class.patterns, indent + 2);
+        }
+        if (node->data.match_class.kwd_attrs &&
+            node->data.match_class.kwd_attrs->count > 0) {
+            print_indent(indent + 1); printf("kwd_patterns:\n");
+            for (int i = 0; i < node->data.match_class.kwd_attrs->count; i++) {
+                ast_print(node->data.match_class.kwd_attrs->items[i],
+                          indent + 2);
+                ast_print(node->data.match_class.kwd_patterns->items[i],
+                          indent + 3);
+            }
+        }
+        break;
+    case AST_MATCH_STAR:
+        printf(": *%s\n", node->data.name.id ? node->data.name.id : "_");
+        break;
+    case AST_MATCH_AS:
+        printf(": %s\n", node->data.match_as.name ? node->data.match_as.name : "_");
+        if (node->data.match_as.pattern)
+            ast_print(node->data.match_as.pattern, indent + 1);
         break;
     case AST_DECORATED:
         printf("\n");
@@ -1567,6 +1617,24 @@ static int dot_emit(AstNode *node, FILE *out, int *next_id) {
         fputs(": ", out);
         dot_escape(out, node->data.keyword.arg);
         break;
+    case AST_TYPEALIAS:
+        fputs(": ", out);
+        dot_escape(out, node->data.typealias.name);
+        break;
+    case AST_TYPEVAR:
+    case AST_TYPEVARTUPLE:
+    case AST_PARAMSPEC:
+        fputs(": ", out);
+        dot_escape(out, node->data.typeparam.name);
+        break;
+    case AST_MATCH_STAR:
+        fputs(": *", out);
+        dot_escape(out, node->data.name.id ? node->data.name.id : "_");
+        break;
+    case AST_MATCH_AS:
+        fputs(": ", out);
+        dot_escape(out, node->data.match_as.name ? node->data.match_as.name : "_");
+        break;
     default:
         break;
     }
@@ -1721,6 +1789,7 @@ static int dot_emit(AstNode *node, FILE *out, int *next_id) {
         dot_edge(out, id, node->data.for_stmt.orelse, "else", next_id);
         break;
     case AST_TRY:
+    case AST_TRY_STAR:
         dot_edge(out, id, node->data.try_stmt.body, "body", next_id);
         dot_edge_list(out, id, node->data.try_stmt.handlers, "except", next_id);
         dot_edge(out, id, node->data.try_stmt.orelse, "else", next_id);
@@ -1739,13 +1808,63 @@ static int dot_emit(AstNode *node, FILE *out, int *next_id) {
         dot_edge(out, id, node->data.withitem.var, "as", next_id);
         break;
     case AST_FUNCDEF:
+        dot_edge_list(out, id, node->data.funcdef.type_params, "tparam", next_id);
         dot_edge_list(out, id, node->data.funcdef.params, "param", next_id);
         dot_edge(out, id, node->data.funcdef.returns, "ret", next_id);
         dot_edge(out, id, node->data.funcdef.body, "body", next_id);
         break;
     case AST_CLASSDEF:
+        dot_edge_list(out, id, node->data.classdef.type_params, "tparam", next_id);
         dot_edge_list(out, id, node->data.classdef.bases, "base", next_id);
         dot_edge(out, id, node->data.classdef.body, "body", next_id);
+        break;
+    case AST_JOINEDSTR:
+        dot_edge_list(out, id, node->data.joinedstr.values, NULL, next_id);
+        break;
+    case AST_FORMATTEDVALUE:
+        dot_edge(out, id, node->data.formattedvalue.value, "val", next_id);
+        dot_edge(out, id, node->data.formattedvalue.format_spec, "spec", next_id);
+        break;
+    case AST_TYPEALIAS:
+        dot_edge_list(out, id, node->data.typealias.type_params, "tparam", next_id);
+        dot_edge(out, id, node->data.typealias.value, "val", next_id);
+        break;
+    case AST_TYPEVAR:
+        dot_edge(out, id, node->data.typeparam.bound, "bound", next_id);
+        break;
+    case AST_MATCH:
+        dot_edge(out, id, node->data.match_stmt.subject, "subj", next_id);
+        dot_edge_list(out, id, node->data.match_stmt.cases, "case", next_id);
+        break;
+    case AST_MATCH_CASE:
+        dot_edge(out, id, node->data.match_case.pattern, "pat", next_id);
+        dot_edge(out, id, node->data.match_case.guard, "if", next_id);
+        dot_edge(out, id, node->data.match_case.body, "body", next_id);
+        break;
+    case AST_MATCH_VALUE:
+    case AST_MATCH_SINGLETON:
+        dot_edge(out, id, node->data.expr_stmt.value, NULL, next_id);
+        break;
+    case AST_MATCH_SEQUENCE:
+    case AST_MATCH_OR:
+        dot_edge_list(out, id, node->data.list.elts, NULL, next_id);
+        break;
+    case AST_MATCH_MAPPING:
+        for (int i = 0; i < node->data.match_mapping.keys->count; i++) {
+            dot_edge(out, id, node->data.match_mapping.keys->items[i],
+                     "k", next_id);
+            dot_edge(out, id, node->data.match_mapping.patterns->items[i],
+                     "p", next_id);
+        }
+        break;
+    case AST_MATCH_CLASS:
+        dot_edge(out, id, node->data.match_class.cls, "cls", next_id);
+        dot_edge_list(out, id, node->data.match_class.patterns, "pos", next_id);
+        dot_edge_list(out, id, node->data.match_class.kwd_patterns,
+                      "kw", next_id);
+        break;
+    case AST_MATCH_AS:
+        dot_edge(out, id, node->data.match_as.pattern, NULL, next_id);
         break;
     case AST_DECORATED:
         dot_edge_list(out, id, node->data.decorated.decorators, "dec", next_id);

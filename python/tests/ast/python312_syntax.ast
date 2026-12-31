@@ -1,0 +1,59 @@
+MODULE
+  TYPEALIAS: Pair
+    type_params:
+      TYPEVAR: T
+    value:
+      SUBSCRIPT
+        NAME: tuple
+        slice:
+          TUPLE
+            NAME: T
+            NAME: T
+  FUNCDEF: unwrap
+    type_params:
+      TYPEVAR: T
+    params:
+      PARAM: x
+        annotation:
+          NAME: T
+    returns:
+      NAME: T
+    body:
+      STMTLIST
+        MATCH
+          subject:
+            NAME: x
+          cases:
+            MATCH_CASE
+              pattern:
+                MATCH_SEQUENCE
+                  MATCH_AS: a
+                  MATCH_STAR: *rest
+              guard:
+                COMPARE: >
+                  NAME: a
+                  INT: 0
+              body:
+                STMTLIST
+                  RETURN
+                    JOINEDSTR
+                      FORMATTEDVALUE (=) !r
+                        NAME: a
+            MATCH_CASE
+              pattern:
+                MATCH_AS: _
+              body:
+                STMTLIST
+                  RETURN
+                    NAME: x
+  TRY_STAR
+    body:
+      STMTLIST
+        PASS
+    handlers:
+      EXCEPT as eg
+        type:
+          NAME: ValueError
+        body:
+          STMTLIST
+            PASS

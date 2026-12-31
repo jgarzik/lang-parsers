@@ -104,7 +104,7 @@ javascript/y.tab.c javascript/y.tab.h: javascript/es51.y
 	cd javascript && $(YACC) $(YACCFLAGS) es51.y
 
 # ---------------------------------------------------------------------------
-# Python 3.9 parser
+# Python 3.12 parser
 # ---------------------------------------------------------------------------
 
 python: python/parser
@@ -125,8 +125,8 @@ python/ast.o: python/ast.c python/ast.h
 python/lex.yy.c: python/python.l python/y.tab.h
 	cd python && $(LEX) python.l
 
-python/y.tab.c python/y.tab.h: python/python39.y
-	cd python && $(YACC) $(YACCFLAGS) python39.y
+python/y.tab.c python/y.tab.h: python/python312.y
+	cd python && $(YACC) $(YACCFLAGS) python312.y
 
 # ---------------------------------------------------------------------------
 # SQL:1999 parser
@@ -202,12 +202,12 @@ syntax:
 			[ -e "$$f" ] || continue; \
 			python3 -c "import ast, sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])" "$$f" || exit 1; \
 		done; \
-		echo "Python 3.9 (python3): OK"; \
-	else echo "Python 3.9 (python3): skipped (python3 not installed)"; fi
+		echo "Python 3.12 (python3): OK"; \
+	else echo "Python 3.12 (python3): skipped (python3 not installed)"; fi
 
 conflicts:
 	@for pair in c:c99.y fortran:fortran90.y javascript:es51.y \
-	             python:python39.y sql:sql99.y; do \
+	             python:python312.y sql:sql99.y; do \
 		lang=$${pair%%:*}; yfile=$${pair#*:}; \
 		echo "=== $$lang ($$yfile) ==="; \
 		(cd "$$lang" && $(YACC) -d "$$yfile") || exit 1; \

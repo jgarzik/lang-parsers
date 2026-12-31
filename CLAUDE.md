@@ -6,7 +6,7 @@ Guidance for coding agents working in `lang-parsers`.
 
 Self-contained, portable POSIX.1-2017 `lex`/`yacc` parsers for five languages:
 C99 (`c/`), Fortran 90 (`fortran/`), JavaScript ES5.1 (`javascript/`),
-Python 3.9 (`python/`), and SQL:1999 (`sql/`). Each parser builds with 0 S/R
+Python 3.12 (`python/`), and SQL:1999 (`sql/`). Each parser builds with 0 S/R
 and 0 R/R conflicts and exposes the uniform CLI
 `[--ast | --dot | --tokens | --help] [file]` (plus `--fixed`/`--free` on
 Fortran).

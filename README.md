@@ -15,7 +15,7 @@ export, and runs leak-free under AddressSanitizer and UndefinedBehaviorSanitizer
 | C | ISO/IEC 9899:1999 (C99) | [`c/`](c/README.md) | Scoped `typedef` symbol table (lexer hack) |
 | Fortran | ISO/IEC 1539:1991 (F90) | [`fortran/`](fortran/README.md) | Sale statement classifier, free & fixed form |
 | JavaScript | ECMA-262 5.1 (ES5.1) | [`javascript/`](javascript/README.md) | Delimiter-stack ASI and RegExp/Div shim |
-| Python | Python 3.9 | [`python/`](python/README.md) | `<BOL>` indentation queue (`INDENT`/`DEDENT`) |
+| Python | Python 3.12 | [`python/`](python/README.md) | `<BOL>` indentation queue, soft keywords, PEP 701 |
 | SQL | ISO/IEC 9075:1999 (SQL:1999) | [`sql/`](sql/README.md) | 1-token lookahead shim (`base_yylex`) |
 
 Each language directory is standalone with zero cross-directory C dependencies,

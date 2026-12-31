@@ -56,13 +56,17 @@ parsing; `c/c.l` queries the table to classify identifiers as `TYPEDEF_NAME`
 or `IDENTIFIER`. Splitting `paren_declarator` from `declarator` resolves the
 C99 §6.7.5.3p11 parameter-list ambiguity without conflicts.
 
-### 2. Python 3.9: `<BOL>` start condition and token queue
+### 2. Python 3.12: `<BOL>` indentation queue, soft keywords, and PEP 701
 
 Python's off-side rule converts leading whitespace into synthetic `INDENT`
 and `DEDENT` tokens while suppressing newlines and indentation inside `()`,
-`[]`, and `{}`. `python/python.l` uses a portable `<BOL>` start condition and
-a thin `yylex()` token queue wrapping `yylex_raw()`, emitting multiple
-`DEDENT` tokens on dedent or EOF without `input()`, `unput()`, or `<<EOF>>`.
+`[]`, and `{}`. `python/python.l` uses a portable `<BOL>` start condition,
+a unified PEP 701 f-string stack (`FSTRING_START`/`MIDDLE`/`END`), and a
+two-layer `yylex()` token queue wrapping `yylex_raw()`. Layer 1 synthesizes
+`INDENT`/`DEDENT`/`NEWLINE`/`ENDMARKER` without `input()`, `unput()`, or
+`<<EOF>>`; Layer 2 classifies soft keywords (`match`, `case`, `type`) via
+logical-line lookahead and match-block indent tracking so `python312.y`
+stays pure LALR(1) with zero conflicts.
 
 ### 3. JavaScript ES5.1: Delimiter-stack ASI and RegExp/Div shim
 
